@@ -241,3 +241,63 @@ async def test_bots_without_a_connected_model_use_the_staff_model(team, fake):
     await team.store.set_agent_model("freight_coach", "openai:gpt-5")  # no OpenAI key here
     fake.script("Sales Coach", ("Ready.", []))
     assert await team.delegate("freight_coach", "say ready") == "Ready."
+
+
+def importer(n, **changes):
+    """Shape copied from docs.importyeti.com, powerquery/us-import/companies."""
+    return {"key": f"Importer {n}", "doc_count": 40, "company_country_code": "US",
+            "company_address": [{"key": "4104 Industrial Parkway Drive Lebec Ca 93243 United States", "doc_count": 3}],
+            "company_website": [{"key": "www.ikea.example", "doc_count": 5}],
+            "company_contact_info": {"emails": ["x@forwarder.example", "A@ikea.example"], "phone_numbers": ["1"]},
+            "company_main_phone_number": "6615550100"} | changes
+
+
+@pytest.fixture
+def importyeti(monkeypatch):
+    """25 importers behind a stand-in for ImportYeti that charges like the real one."""
+    asked, rows = [], [importer(n) for n in range(25)]
+    rows[1] = importer(1, company_country_code="CN")
+    rows[2] = importer(2, company_address=[{"key": "1 Main St Dallas Tx 75001 United States"}])
+    real = sources.httpx.AsyncClient
+
+    def answer(request):
+        asked.append(request)
+        if request.headers["authorization"] != "Bearer good":
+            return sources.httpx.Response(401, json={"message": "Unauthorized", "statusCode": 401})
+        at = int(request.url.params["offset"])
+        page = rows[at:at + int(request.url.params["page_size"])]
+        return sources.httpx.Response(200, json={
+            "requestCost": len(page) / 10, "creditsRemaining": 50, "data": {"totalCompanies": 25, "data": page}})
+
+    monkeypatch.setattr(sources, "_client", lambda: real(transport=sources.httpx.MockTransport(answer)))
+    return asked
+
+
+async def test_us_importers(team, importyeti):
+    s = team.settings
+    with pytest.raises(desk.FreightError, match="API key in Settings"):
+        await desk.find(team.store, s, "us_importers", "furniture")
+    s.importyeti_api_key = "bad"
+    with pytest.raises(desk.FreightError, match="did not accept"):
+        await desk.find(team.store, s, "us_importers", "furniture")
+    s.importyeti_api_key = "good"
+    assert await desk.find(team.store, s, "us_importers", "office chair", "", 3) == 3
+    assert importyeti[-1].url.params["product_description"] == '"office chair"'
+    first = (await desk.due(team.store))[0]
+    assert (first["company"], first["state"], first["email"], first["phone"]) == (
+        "Importer 0", "CA", "a@ikea.example", "6615550100")
+    assert "Importer 0 brings in office chair by ocean" in desk.fill(first["reason"], first)
+    # The same search goes on after the last company it used, and is not paid for again once it reaches the end.
+    assert "Added 21 new shippers. ImportYeti credits today: 3.1 of 20, 50 left" in await use(
+        team, "freight_find_shippers", source="us_importers", product="office chair")
+    assert [r.url.params["offset"] for r in importyeti[-3:]] == ["4", "14", "24"]
+    assert await desk.find(team.store, s, "us_importers", "9403", "TX") == 0  # Importer 2 is on the list already
+    assert importyeti[-1].url.params["hs_code"] == "9403*"
+
+
+async def test_importyeti_credits_have_a_daily_limit(team, importyeti):
+    team.settings.importyeti_api_key, team.settings.importyeti_daily_credits = "good", 2
+    assert await desk.find(team.store, team.settings, "us_importers", "furniture") == 19
+    with pytest.raises(desk.FreightError, match="2 of 2.*Raise the daily limit"):
+        await desk.find(team.store, team.settings, "us_importers", "lumber")
+    assert len(importyeti) == 2

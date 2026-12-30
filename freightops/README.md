@@ -38,7 +38,9 @@ to the version you had if the new one does not start.
 
 1. Sign in, open **Settings**, connect an AI model (a ScaleMax key is enough) and Email, and fill in **Freight brokerage** (company, address, reply
    contact, broker authority). No freight email goes out without those.
-2. **Freight, Find shippers:** pick a source, product and state.
+2. **Freight, Find shippers:** pick a source, product and state. **US importers** uses your ImportYeti API key from
+   Settings and costs 1 credit per 10 companies read, at most 10 credits a search and 20 a day unless you change it.
+   The same search again goes on where it stopped.
 3. **Find who books freight (OpenClaw):** the prospector checks five companies at a time and saves contacts with the page
    they came from.
 4. **Email everyone due today**, then read and send from Approvals.
@@ -49,6 +51,14 @@ to the version you had if the new one does not start.
 Rules built in: anyone who opts out is blocked for every bot; Canadian companies are not emailed until you record their
 consent; three days between emails to one company; 50 freight emails a day unless you change it. Replies are not read
 automatically, so press **Do not contact** when someone asks to stop.
+
+## OpenClaw
+
+The bots give OpenClaw one browsing task at a time and wait for its report. It only reads and reports; emails still go
+through Approvals. OpenClaw thinks with its own AI model, so it needs a key of its own. **Settings, OpenClaw, Test** asks it
+for a reply and says what is wrong. To let it use the ScaleMax key saved in FreightOps, run on the server:
+
+    bash /opt/freightops/freightops/deploy/openclaw.sh --scalemax
 
 ## CRM and TMS
 

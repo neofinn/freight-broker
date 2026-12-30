@@ -54,12 +54,16 @@ class ScaleMaxProvider:
             raise LLMError("ScaleMax did not accept this key. Copy it again from dashboard.scalemax.pro.")
         return self._api
 
+    async def connection(self, model: str = "") -> tuple[str, str]:
+        """Where this key works, and the model to use there."""
+        await self._connect()
+        if not (model or self._model):
+            response = await self._get(self._base, "models")
+            response.raise_for_status()
+            self._model = newest(response.json()["data"])
+        return self._base, model or self._model
+
     async def complete(self, model: str, system: str, messages: list[Message], tools: list[ToolSpec]) -> LLMResponse:
         api = await self._connect()
-        if not model:
-            if not self._model:
-                response = await self._get(self._base, "models")
-                response.raise_for_status()
-                self._model = newest(response.json()["data"])
-            model = self._model
+        _, model = await self.connection(model)
         return await api.complete(model, system, messages, tools)

@@ -92,7 +92,7 @@ async def find(store: Store, settings: Settings, source: str, product: str, stat
     known = {(r["company_key"], r["country"]) for r in await _all(store, "SELECT company_key, country FROM freight_prospects")}
     found: list[dict[str, Any]] = []
     try:
-        async for item in sources.SOURCES[source](product.strip().lower(), state, settings.data_dir):
+        async for item in sources.SOURCES[source](product.strip().lower(), state, settings):
             key = (company_key(item["company"]), item["country"])
             if key in known or sources.SKIP.search(item["company"]):
                 continue

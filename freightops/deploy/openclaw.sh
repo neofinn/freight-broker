@@ -2,6 +2,7 @@
 # Connects FreightOps to the OpenClaw container already on this server. Prints no secrets.
 # The two talk over a private Docker network: OpenClaw refuses task requests that come through its public address.
 #   openclaw.sh            connect, turning on OpenClaw's task endpoint if it is off
+#   openclaw.sh --scalemax also give OpenClaw the ScaleMax key saved in FreightOps, as its AI model
 #   openclaw.sh --relink   only rejoin the network, for when OpenClaw's container was replaced
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -41,8 +42,21 @@ try:
                      headers={"Authorization": "Bearer " + os.environ["OPENCLAW_TOKEN"]}).status_code)
 except httpx.HTTPError:
     print("nothing")')"
-  [ "$CODE" = 400 ] && { echo "OpenClaw is connected."; exit 0; }
+  [ "$CODE" = 400 ] && break
   [ "$try" != 10 ] || docker restart "$CT" >/dev/null   # older versions only read the setting at start
   sleep 2
 done
-echo "OpenClaw answered $CODE. Look at: docker logs $CT"; exit 1
+[ "$CODE" = 400 ] || { echo "OpenClaw answered $CODE. Look at: docker logs $CT"; exit 1; }
+echo "OpenClaw is connected."
+[ "${1:-}" = --scalemax ] || exit 0
+
+echo "==> Giving OpenClaw your ScaleMax key"
+NEW="$(docker exec freightops python -m salesbot openclaw-model)"   # holds the key, so it is piped and never printed
+printf '%s' "$NEW" | docker exec -i "$CT" node dist/index.js config patch --stdin >/dev/null ||
+  { echo "OpenClaw refused the new model settings, so its settings are as they were."; exit 1; }
+docker restart "$CT" >/dev/null
+for try in $(seq 1 12); do
+  REPLY="$(docker exec freightops python -m salesbot openclaw-test 2>&1)" && { echo "OpenClaw answered: $REPLY"; exit 0; }
+  sleep 5
+done
+echo "$REPLY"; exit 1
