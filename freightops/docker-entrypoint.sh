@@ -5,6 +5,7 @@ set -e
 if [ "$(id -u)" = "0" ]; then
     mkdir -p "$SALESBOT_DATA_DIR"
     chown -R salesbot:salesbot "$SALESBOT_DATA_DIR"
+    if [ -d "${UPDATE_DIR:-}/ask" ]; then chown salesbot:salesbot "$UPDATE_DIR/ask"; fi
     exec setpriv --reuid=salesbot --regid=salesbot --init-groups "$@"
 fi
 exec "$@"
