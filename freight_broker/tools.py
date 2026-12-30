@@ -205,7 +205,7 @@ def build_tools(office: Office) -> dict:
     @tool
     def add_contact(
         lead_id: int, name: str, title: str, source: str,
-        basis: Literal["published", "gave_it_to_us", "existing_relationship", "data_provider"],
+        basis: Literal["published", "gave_it_to_us", "existing_relationship", "public_record", "data_provider"],
         email: str = "", phone: str = "",
     ):
         """Record a person or business address at a lead. Only record details you actually saw. Never work out an address from a pattern.

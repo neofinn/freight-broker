@@ -219,3 +219,61 @@ def test_canada(tmp_path):
     assert names("0207", None, 1) == ["Big Co"]
     with refused("No customs product"):
         names("zebra", None, 5)
+
+
+def test_us_fleets(monkeypatch):
+    row = {"legal_name": "KOCH FOODS LLC", "phy_state": "TN", "phy_city": "CHATTANOOGA", "power_units": "232",
+           "dot_number": "1", "phone": "555", "email_address": "BOB@KOCH.EXAMPLE", "company_officer_1": "ANN LEE"}
+    asked = []
+    monkeypatch.setattr(leads, "fetch", lambda url: asked.append(url) or leads.json.dumps(
+        [row, row | {"legal_name": "STATE UNIVERSITY"}, row | {"legal_name": "QUICK TRANSPORT LLC"}]).encode())
+    found = leads.from_fleets("food", "TN", 10)
+    assert [(f["name"], f["volume"]) for f in found] == [("KOCH FOODS LLC", 232)]
+    assert "crgo_coldfood" in asked[0]
+    person = found[0]["contacts"][0]
+    assert person["name"] == "" and "Ann Lee" in person["title"]  # the address may not be the officer's
+    desk = Desk()
+    desk.office.save_leads(found)
+    assert desk.office.lead_file(1)["contacts"][0]["may_email"]
+    with refused("product is one of"):
+        leads.from_fleets("zebra", None, 5)
+    with refused("two-letter"):
+        leads.from_fleets("food", "X' OR", 5)
+
+
+def test_a_government_list_is_not_canadian_consent(desk):
+    desk.office.save_leads([lead("Maple Ltd", "CA")])
+    with refused("Canadian law"):
+        email(desk, contact(desk.office, basis="public_record"))
+
+
+def test_usda_suppliers(monkeypatch):
+    def fetch(url, body=None):
+        if body:
+            assert body["filters"]["keywords"] == ["beef"]
+            return leads.json.dumps({"results": [{"amount": 9.5, "recipient_id": "a-C", "name": "Beef Co"},
+                                                 {"amount": -1, "recipient_id": "b-C", "name": "Refund Co"}]}).encode()
+        return b'{"location": {"country_code": "USA", "state_code": "TX", "city_name": "Waco"}}'
+
+    monkeypatch.setattr(leads, "fetch", fetch)
+    assert [(f["name"], f["address"]) for f in leads.from_usda("beef", None, 5, TODAY)] == [("Beef Co", "Waco, TX")]
+    assert leads.from_usda("beef", "OH", 5, TODAY) == []
+
+
+def test_us_plants_group_by_parent(tmp_path):
+    titles = ["2. TRIFD", "4. FACILITY NAME", "5. STREET ADDRESS", "6. CITY", "8. ST", "9. ZIP", "15. PARENT CO NAME",
+              "17. STANDARD PARENT CO NAME", "23. INDUSTRY SECTOR"]
+    rows = [["1", "Mill A", "s", "c", "GA", "1", "BIG", "BIG PAPER", "Paper"],
+            ["1", "Mill A", "s", "c", "GA", "1", "BIG", "BIG PAPER", "Paper"],  # one line per chemical
+            ["2", "Mill B", "s", "c", "GA", "1", "BIG", "BIG PAPER", "Paper"],
+            ["3", "Lone Mill", "s", "c", "OH", "1", "NA", "NA", "Paper"]]
+    (tmp_path / "epa-tri-2024.csv").write_text("\n".join(",".join(row) for row in [titles, *rows]))
+    found = leads.from_plants(tmp_path, "paper", None, 5)
+    assert [(f["name"], f["volume"]) for f in found] == [("BIG PAPER", 2), ("Lone Mill", 1)]
+
+
+def test_lists_take_turns_between_kinds_of_volume(desk):
+    desk.office.save_leads([lead("Dollar A", volume=900, volume_unit="dollars"),
+                            lead("Dollar B", volume=800, volume_unit="dollars"),
+                            lead("Truck A", volume=7, volume_unit="trucks")])
+    assert [row["name"] for row in desk.office.list_leads()] == ["Dollar A", "Truck A", "Dollar B"]

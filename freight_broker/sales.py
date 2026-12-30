@@ -11,6 +11,7 @@ BASES = {
     "published": "published by the company for business contact",
     "gave_it_to_us": "given to the firm by the person",
     "existing_relationship": "existing business relationship",
+    "public_record": "listed for the company in a government record",
     "data_provider": "bought or looked up from a data provider",
 }
 CANADIAN_BASES = ("published", "gave_it_to_us", "existing_relationship")
@@ -45,11 +46,12 @@ class Sales:
         return row
 
     def list_leads(self, status: str | None = None, limit: int = 25) -> list[dict]:
-        """Biggest first. Volumes from different sources count different things, so each carries its unit."""
+        """Biggest first within each kind of volume, taking turns, because trucks and dollars cannot be compared."""
         return self.store.all(
             "SELECT l.id AS lead_id, l.name, l.country, l.region, l.status, l.products, l.volume, l.volume_unit, "
             "l.website, (SELECT COUNT(*) FROM contacts c WHERE c.lead_id = l.id) AS contacts FROM leads l "
-            "WHERE ? IS NULL OR l.status = ? ORDER BY l.volume DESC, l.name LIMIT ?", status, status, limit)
+            "WHERE ? IS NULL OR l.status = ? "
+            "ORDER BY RANK() OVER (PARTITION BY l.volume_unit ORDER BY l.volume DESC), l.name LIMIT ?", status, status, limit)
 
     def lead_file(self, lead_id: int) -> dict:
         lead = self.lead(lead_id)
@@ -141,7 +143,7 @@ class Sales:
         if lead["status"] in ("not_interested", "customer"):
             blocks.append(f"This lead is marked {lead['status']}")
         if (lead["country"] == "CA" or contact["email"].endswith(".ca")) and contact["basis"] not in CANADIAN_BASES:
-            blocks.append("Canadian law needs consent, and an address from a data provider gives none. "
+            blocks.append("Canadian law needs consent, and an address from a data provider or government list gives none. "
                           "Find one the company publishes, or phone them")
         sent = self.store.all("SELECT approved_on FROM outreach WHERE contact_id = ? ORDER BY approved_on", contact["id"])
         if len(sent) >= MAX_EMAILS:
@@ -207,6 +209,10 @@ class Sales:
                     lead_id = self.store.insert("leads", key=key, name=given["name"].strip(), country=given["country"],
                                                 status="new", added_on=self.today.isoformat(), **facts)
                     added += 1
+                for person in given.get("contacts", ()):
+                    if EMAIL.fullmatch(person["email"]):
+                        self.add_contact(lead_id, person["name"], person["title"], person["email"], person["phone"],
+                                         "public_record", given["source"])
                 for email in given.get("emails", ()):
                     if EMAIL.fullmatch(email) and not self.store.one(
                             "SELECT id FROM contacts WHERE lead_id = ? AND email = ?", lead_id, email.lower()):

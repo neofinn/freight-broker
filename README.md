@@ -41,10 +41,14 @@ broker setup-team --web
 
 ## Finding customers
 
-**1. Find companies.** Search by product: a plain word, or better, the start of an [HS code](https://www.wcoomd.org/en/topics/nomenclature/overview/what-is-the-harmonized-system.aspx).
+**1. Find companies.** Search by product. The Canadian and ImportYeti searches also take the start of an [HS code](https://www.wcoomd.org/en/topics/nomenclature/overview/what-is-the-harmonized-system.aspx).
 
 ```
 broker find-leads canada 0207 --region ON     Ontario companies importing US poultry. Free
+broker find-leads us-fleets food --region TX  Texas food companies with their own trucks. Free
+broker find-leads us-usda beef                beef suppliers to USDA. Free
+broker find-leads us-plants paper             US paper mills. Free
+broker tenders                                open government freight contracts. Free
 broker find-leads us-import 9403 --limit 50   US furniture importers, from ImportYeti
 broker find-leads us-export 4407 --limit 50   US lumber exporters, from ImportYeti
 broker import-leads export.csv --source ImportGenius
@@ -53,6 +57,10 @@ broker import-leads export.csv --source ImportGenius
 | Source | What it shows | Cost |
 |---|---|---|
 | Canadian Importers Database | The main Canadian importers of each product, by country of origin. Much of what comes from the US moves by truck. 2024 data, no shipment counts, and the city may be a head office | Free, downloaded for you |
+| [FMCSA company census](https://data.transportation.gov/d/az4n-8mr2) (`us-fleets`) | US companies hauling their own goods, with phone and usually email. They ship by truck and may need more capacity | Free |
+| [USAspending](https://www.usaspending.gov) (`us-usda`) | Companies USDA buys food from | Free |
+| [EPA Toxics Release Inventory](https://www.epa.gov/toxics-release-inventory-tri-program) (`us-plants`) | Factories by industry, with addresses. 2024 data, no contacts | Free, 62 MB |
+| [SAM.gov](https://sam.gov) and [CanadaBuys](https://canadabuys.canada.ca) (`tenders`) | Open freight contracts, with the buyer's contact. Read the full notice: most need registration, and some are only for small businesses or may not accept brokers | Free, about 220 MB each time |
 | [ImportYeti](https://docs.importyeti.com/docs/credits) | US importers and exporters by ocean shipments in the last year, often with email and phone | 1 credit per 10 companies. Set `IMPORTYETI_API_KEY` |
 | [ImportGenius](https://www.importgenius.com/pricing) | US ocean shipments, from $183 a month in December 2026. Its API is Enterprise only, so export a CSV | Your subscription |
 | Panjiva, Datamyne, Volza and others | Export a CSV | Your subscription |

@@ -9,7 +9,7 @@ import re
 import sys
 from pathlib import Path
 
-from . import demo, leads
+from . import demo, leads, tenders
 from .money import OfficeError
 from .office import Office
 from .store import FIRM_TEMPLATE, Store, load_firm
@@ -46,12 +46,14 @@ def parser() -> argparse.ArgumentParser:
     add("init", "create the records folder and firm.json")
     add("setup-team", "create or update the AI team in your Claude account",
         arg("--web", action="store_true", help="let the Lead Researcher search and read the internet"))
-    add("find-leads", "find companies that import or export a product",
-        arg("where", choices=["canada", "us-import", "us-export"],
-            help="canada is free; the US searches use your ImportYeti credits"),
-        arg("product", help="a word such as poultry, or the start of an HS code such as 0207"),
+    add("find-leads", "find companies that ship a product",
+        arg("where", choices=["canada", "us-fleets", "us-usda", "us-plants", "us-import", "us-export"],
+            help="free government records, except us-import and us-export, which use ImportYeti credits"),
+        arg("product", help="a word such as poultry. canada, us-import and us-export also take the start of an HS code"),
         arg("--region", type=str.upper, help="two-letter state or province"),
         arg("--limit", type=int, default=50, help="most companies to look at (default 50)"))
+    add("tenders", "list open US and Canadian government freight contracts",
+        arg("--csv", type=Path, help="save them to a file, with contacts and links"))
     add("import-leads", "add leads from an ImportGenius, Panjiva or other CSV export", file,
         arg("--source", required=True, help="where the file came from"))
     add("import-contacts", "add contacts from a CSV: company, name, title, email, phone, basis, source", file)
@@ -160,6 +162,12 @@ def find_leads(office: Office, args) -> None:
         raise OfficeError("The limit must be at least 1")
     if args.where == "canada":
         found = leads.from_canada(args.data, args.product, args.region, args.limit)
+    elif args.where == "us-fleets":
+        found = leads.from_fleets(args.product, args.region, args.limit)
+    elif args.where == "us-usda":
+        found = leads.from_usda(args.product, args.region, args.limit, office.today)
+    elif args.where == "us-plants":
+        found = leads.from_plants(args.data, args.product, args.region, args.limit)
     else:
         trade = args.where.removeprefix("us-")
         found, cost = leads.from_importyeti(trade, args.product, args.region, args.limit, office.today)
@@ -168,16 +176,31 @@ def find_leads(office: Office, args) -> None:
     out(f"{added} new leads, {updated} already known. See `broker leads`")
 
 
+def show_tenders(args) -> None:
+    rows = tenders.open_tenders()
+    if args.csv:
+        save_csv(args.csv, tenders.COLUMNS, rows)
+        out(f"Saved {len(rows)} tenders to {args.csv}")
+        return
+    for row in rows:
+        out(f"{row['closes']}  {row['country']}  {row['title']}  ({row['buyer']}{', ' + row['set_aside'] if row['set_aside'] else ''})")
+        out(f"            {row['link']}")
+
+
+def save_csv(path: Path, columns, rows) -> None:
+    with path.open("w", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, columns)
+        writer.writeheader()
+        for row in rows:
+            # A leading = + - @ would run as a formula in Excel.
+            writer.writerow({name: re.sub(r"^(?=[=+@-])", "'", str(row[name] or "")) for name in columns})
+
+
 def show_leads(office: Office, args) -> None:
     rows = office.list_leads(args.status, args.limit)
     if args.csv:
-        with args.csv.open("w", newline="", encoding="utf-8") as file:
-            writer = csv.DictWriter(file, ["company", "website", "country", "region", "products"])
-            writer.writeheader()
-            for row in rows:
-                # A leading = + - @ would run as a formula in Excel.
-                writer.writerow({title: re.sub(r"^(?=[=+@-])", "'", str(row["name" if title == "company" else title] or ""))
-                                 for title in writer.fieldnames})
+        save_csv(args.csv, ["company", "website", "country", "region", "products"],
+                 [row | {"company": row["name"]} for row in rows])
         out(f"Saved {len(rows)} leads to {args.csv}")
         return
     for row in rows:
@@ -215,6 +238,8 @@ def dispatch(args) -> None:
             out(f"{len(board['waiting_for_approval'])} request(s) waiting for you, {len(office.outbox())} email(s) to send")
         case "find-leads":
             find_leads(office, args)
+        case "tenders":
+            show_tenders(args)
         case "import-leads":
             added, updated = office.save_leads(leads.from_csv(args.file, args.source))
             out(f"{added} new leads, {updated} already known.")

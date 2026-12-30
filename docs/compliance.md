@@ -46,12 +46,16 @@ Canadian domestic loads are checked with the same numbers read as Canadian dolla
 US rules come from the [FTC's CAN-SPAM guide](https://www.ftc.gov/business-guidance/resources/can-spam-act-compliance-guide-business), which covers business-to-business email. Canadian rules come from the [CRTC's guidance on implied consent](https://crtc.gc.ca/eng/com500/guide.htm) and [section 11 of the Act](https://laws-lois.justice.gc.ca/eng/acts/E-1.6/section-11.html).
 
 - Every email carries the firm's name, mailing address, reply address, a notice that it is advertising, and a way to opt out. It is blocked if the firm's details are missing.
-- **Canada needs consent first.** Emails to Canadian leads and `.ca` addresses are blocked unless the company published the address for business contact, the person gave it to the firm, or there is an existing relationship. An address bought or looked up from a data provider is not consent. You must be able to prove it, so the source is kept and shown at approval.
+- **Canada needs consent first.** Emails to Canadian leads and `.ca` addresses are blocked unless the company published the address for business contact, the person gave it to the firm, or there is an existing relationship. An address from a data provider or a government list is not consent. You must be able to prove it, so the source is kept and shown at approval.
 - A published address does not count if the page says no marketing. The email must also relate to that person's job. Check both before approving.
 - Opt-outs block future email at once and drop approved emails that are not marked sent. The law allows 10 business days. Someone must read the reply inbox for this to work.
 - At most three emails to a person, at least five days apart. This is house policy, not law.
 
 Texts and calls have their own rules, which the office does not check.
+
+## Containers
+
+Broker authority covers trucking a container inland. In the US, booking the ocean leg for others needs a separate [Federal Maritime Commission licence](https://www.fmc.gov/licensing-and-certification/) and bond. The office does not check for it.
 
 ## Records
 
