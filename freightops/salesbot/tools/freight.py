@@ -29,7 +29,8 @@ def _tool(name: str, description: str, parameters: dict[str, Any], run: Callable
 
 async def _find(ctx: ToolContext, source: str, product: str, state: str = "", limit: int = 50) -> str:
     added = await desk.find(ctx.store, ctx.settings, source, product, state, limit)
-    return f"Added {added} new shippers." if added else "No new shippers. Try another product, state or source."
+    result = f"Added {added} new shippers." if added else "No new shippers. Try another product, state or source."
+    return f"{result} {sources.importyeti_credits(ctx.settings)}" if source == "us_importers" else result
 
 
 async def _work_list(ctx: ToolContext, limit: int = 25) -> Any:
@@ -93,11 +94,12 @@ async def _results(ctx: ToolContext) -> Any:
 PLACEHOLDERS = "May use {greeting}, {company}, {reason}, {products}, {city} and {state}"
 
 FREIGHT_TOOLS = (
-    _tool("freight_find_shippers", "Add shippers with FTL or FCL freight from free government records. Skips companies already "
+    _tool("freight_find_shippers", "Add shippers with FTL or FCL freight from government and shipping records. Skips companies already "
           "on the list, so the same search again brings the next ones.", schema({
               "source": {"type": "string", "enum": list(sources.SOURCES)},
               "product": string(f"us_fleets: one of {', '.join(sources.CARGO)}. Other sources: a plain word such as beef; "
-                                "canada_importers also takes the start of an HS code"),
+                                "canada_importers and us_importers also take the start of an HS code. us_importers finds FCL "
+                                "freight and spends the owner's ImportYeti credits, 1 per 10 companies read"),
               "state": string("Two-letter state or province. Empty for all"),
               "limit": {"type": "integer", "description": "Most to add, default 50, up to 1000"}}, ["source", "product"]), _find),
     _tool("freight_work_list", "Who to reach today and how, warmest first.",

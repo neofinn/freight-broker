@@ -416,7 +416,9 @@ def create_app(team: Team, kokal: Kokal | None = None) -> FastAPI:
 
     @app.post("/api/freight/find", dependencies=api)
     async def freight_find(body: FindIn) -> dict[str, int]:
-        return {"added": await desk.find(team.store, team.settings, body.source, body.product, body.state, body.limit)}
+        added = await desk.find(team.store, team.settings, body.source, body.product, body.state, body.limit)
+        credits = sources.importyeti_credits(team.settings) if body.source == "us_importers" else ""
+        return {"added": added, "credits": credits}
 
     @app.post("/api/freight/call", dependencies=api)
     async def freight_call(body: TouchIn) -> dict[str, Any]:

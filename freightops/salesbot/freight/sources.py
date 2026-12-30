@@ -1,8 +1,9 @@
-"""Free government records that name companies with truckload or container freight."""
+"""Records that name companies with truckload or container freight: free government ones, and ImportYeti's shipping records."""
 
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import re
 import struct
@@ -14,12 +15,17 @@ from typing import Any
 
 import httpx
 
+from ..config import Settings
+
 FMCSA = "https://data.transportation.gov/resource/az4n-8mr2.json"
 USASPENDING = "https://api.usaspending.gov/api/v2/"
 CANADA = "https://ised-isde.canada.ca/site/ised/sites/default/files/documents/"
 CANADA_IMPORTERS = "cid-bdic-majorimportersbyhs6bycountry2024.xls"
 CANADA_PRODUCTS = "cid-bdic-hs6description2024.xls"
 PAGE = 500
+IMPORTYETI = "https://data.importyeti.com/v1.0/powerquery/us-import/companies"
+IMPORTYETI_PAGE = 10  # one credit
+IMPORTYETI_PAGES = 10  # most credits one search may use
 
 # What a company may tell the US truck regulator its own trucks carry: search word -> (column, likely trailer).
 CARGO = {
@@ -47,7 +53,8 @@ class SourceError(Exception):
     """A search that cannot run, in words the owner can act on."""
 
 
-async def _get(client: httpx.AsyncClient, method: str, url: str, **kwargs: Any) -> httpx.Response:
+async def _get(client: httpx.AsyncClient, method: str, url: str, refusals: dict[int, str] | None = None,
+               **kwargs: Any) -> httpx.Response:
     for wait in (4, 8, 16, None):  # these free services often ask callers to slow down
         try:
             resp = await client.request(method, url, **kwargs)
@@ -56,6 +63,8 @@ async def _get(client: httpx.AsyncClient, method: str, url: str, **kwargs: Any) 
         if resp.status_code != 429 or wait is None:
             break
         await asyncio.sleep(wait)
+    if resp.status_code in (refusals or {}):
+        raise SourceError(refusals[resp.status_code])
     if resp.status_code >= 400:
         raise SourceError(f"{httpx.URL(url).host} answered {resp.status_code}. Try again in a few minutes.")
     return resp
@@ -65,7 +74,7 @@ def _client() -> httpx.AsyncClient:
     return httpx.AsyncClient(timeout=90, follow_redirects=True)
 
 
-async def us_fleets(product: str, state: str, data_dir: str) -> AsyncIterator[dict[str, Any]]:
+async def us_fleets(product: str, state: str, settings: Settings) -> AsyncIterator[dict[str, Any]]:
     """US companies hauling their own goods with 10 or more trucks, biggest fleet first."""
     if product not in CARGO:
         raise SourceError(f"For us_fleets the product is one of: {', '.join(CARGO)}")
@@ -92,7 +101,7 @@ async def us_fleets(product: str, state: str, data_dir: str) -> AsyncIterator[di
                 return
 
 
-async def usda_suppliers(product: str, state: str, data_dir: str) -> AsyncIterator[dict[str, Any]]:
+async def usda_suppliers(product: str, state: str, settings: Settings) -> AsyncIterator[dict[str, Any]]:
     """Companies USDA's buying agency paid in the last year, largest first. No phone or email in these records."""
     if len(product) < 3:
         raise SourceError("Use a food word of three letters or more, such as beef or cheese.")
@@ -116,9 +125,9 @@ async def usda_suppliers(product: str, state: str, data_dir: str) -> AsyncIterat
                     "source": "USAspending.gov, USDA AMS contracts"}
 
 
-async def canada_importers(product: str, state: str, data_dir: str) -> AsyncIterator[dict[str, Any]]:
+async def canada_importers(product: str, state: str, settings: Settings) -> AsyncIterator[dict[str, Any]]:
     """Canadian companies importing a product from the US, most product lines first. No phone or email."""
-    folder = os.path.join(data_dir, "freight")
+    folder = os.path.join(settings.data_dir, "freight")
     os.makedirs(folder, exist_ok=True)
     async with _client() as client:
         for name in (CANADA_IMPORTERS, CANADA_PRODUCTS):
@@ -154,6 +163,100 @@ def _canada(folder: str, product: str, state: str) -> list[dict[str, Any]]:
         "source": "Canadian Importers Database 2024"}
         for company in sorted(lines, key=lambda c: (-len(lines[c]), c))
         if places[company][1] and state in ("", places[company][1])]
+
+
+def _importyeti_memory(settings: Settings) -> dict[str, Any]:
+    """Credits used today, the balance, and how far each search has read, so nothing is paid for twice."""
+    try:
+        with open(os.path.join(settings.data_dir, "importyeti.json"), encoding="utf-8") as fh:
+            memory = json.load(fh)
+    except (OSError, ValueError):
+        memory = {"searches": {}}
+    if memory.get("day") != str(date.today()):
+        memory |= {"day": str(date.today()), "used": 0}
+    return memory
+
+
+def _remember(settings: Settings, memory: dict[str, Any]) -> None:
+    path = os.path.join(settings.data_dir, "importyeti.json")
+    with open(path + ".part", "w", encoding="utf-8") as fh:
+        json.dump(memory, fh)
+    os.replace(path + ".part", path)
+
+
+def importyeti_credits(settings: Settings) -> str:
+    memory = _importyeti_memory(settings)
+    left = f", {memory['left']:g} left on the account" if memory.get("left") is not None else ""
+    return f"ImportYeti credits today: {memory['used']:g} of {settings.importyeti_daily_credits}{left}."
+
+
+def _texts(value: Any) -> list[str]:
+    """ImportYeti gives text, lists of text, or lists of {"key": text}."""
+    items = value if isinstance(value, list) else [value]
+    return [str(item.get("key") if isinstance(item, dict) else item) for item in items if item]
+
+
+def _importer(row: dict[str, Any], product: str) -> dict[str, Any] | None:
+    company, country = row.get("company_name") or row.get("key"), row.get("company_country_code")
+    if not company or country not in ("US", "CA"):
+        return None
+    address = next(iter(_texts(row.get("company_address"))), "")
+    region = re.search(r"\b([A-Za-z]{2}),? (?:\d{5}\b|[A-Za-z]\d[A-Za-z]\b)", address)
+    sites = [re.sub(r"^www\.", "", site.lower()) for site in _texts(row.get("company_website"))]
+    contact = row.get("company_contact_info") or {}
+    # Shipping papers often carry the forwarder's address, so keep an email only when it is at the company's own site.
+    emails = [e.lower() for e in _texts(contact.get("emails")) if e.lower().rsplit("@", 1)[-1] in sites]
+    phones = _texts(row.get("company_main_phone_number")) or _texts(contact.get("phone_numbers"))
+    goods = f"goods under HS {product}" if product.isdigit() else product
+    return {
+        "company": company, "country": country, "state": region[1].upper() if region else "", "city": "",
+        "phone": phones[0] if phones else "", "email": emails[0] if emails else "", "products": goods,
+        "trailer": "container", "size": f"{row.get('doc_count') or 0:,} matching ocean shipments in a year",
+        "reason": f"I saw in US import records that {{company}} brings in {'goods' if product.isdigit() else product} by ocean.",
+        "source": "ImportYeti US imports",
+        "notes": "\n".join(filter(None, (address and f"Address: {address}", sites and f"Website: {sites[0]}")))}
+
+
+async def us_importers(product: str, state: str, settings: Settings) -> AsyncIterator[dict[str, Any]]:
+    """US importers of a product by ocean in the last year, most shipments first. Costs 1 credit per 10 companies read.
+    ImportYeti cannot search by state, so companies elsewhere are read, and paid for, too."""
+    if not settings.importyeti_api_key:
+        raise SourceError("Add your ImportYeti API key in Settings first. It is in ImportYeti under My Account, Settings, API Credits.")
+    product = " ".join(re.sub(r"[^\w -]", " ", product).split())
+    if len(product) < 3 and not (product.isdigit() and len(product) == 2):
+        raise SourceError("Use a product word of three letters or more, or the start of an HS code.")
+    today, search = date.today(), f"{product}|{state}"
+    what = {"hs_code": f"{product}*"} if product.isdigit() else {"product_description": f'"{product}"'}
+    async with _client() as client:
+        for _ in range(IMPORTYETI_PAGES):
+            memory = _importyeti_memory(settings)
+            if memory["used"] + 1 > settings.importyeti_daily_credits:
+                raise SourceError(f"{importyeti_credits(settings)} Raise the daily limit in Settings, or go on tomorrow.")
+            place = memory["searches"].get(search)
+            if not place or place["since"] < str(today - timedelta(days=30)):  # the ranking changes, so start over monthly
+                place = {"since": str(today), "read": 0}
+            reply = (await _get(client, "GET", IMPORTYETI, {
+                401: "ImportYeti did not accept the API key. Check it in Settings.",
+                403: "ImportYeti says there are not enough credits. Add some in ImportYeti under My Account, Settings, API Credits."},
+                headers={"Authorization": f"Bearer {settings.importyeti_api_key}", "Accept": "application/json"},
+                params={**what, "page_size": IMPORTYETI_PAGE, "offset": place["read"],
+                        "start_date": f"{today - timedelta(days=365):%m/%d/%Y}", "end_date": f"{today:%m/%d/%Y}"})).json()
+            rows = (reply.get("data") or {}).get("data") or []
+            memory = _importyeti_memory(settings)
+            memory["used"] += reply.get("requestCost") or 0
+            memory["left"] = reply.get("creditsRemaining")
+            memory["searches"][search] = place
+            _remember(settings, memory)
+            for row in rows:
+                memory = _importyeti_memory(settings)
+                place["read"] += 1
+                memory["searches"][search] = place
+                _remember(settings, memory)
+                item = _importer(row, product)
+                if item and state in ("", item["state"]):
+                    yield item
+            if len(rows) < IMPORTYETI_PAGE:
+                return
 
 
 def _records(data: bytes):
@@ -195,4 +298,5 @@ def read_sheet(path: str):
             row[column] = body[13:13 + 2 * length].decode("utf-16-le")
 
 
-SOURCES = {"us_fleets": us_fleets, "usda_suppliers": usda_suppliers, "canada_importers": canada_importers}
+SOURCES = {"us_fleets": us_fleets, "usda_suppliers": usda_suppliers, "canada_importers": canada_importers,
+           "us_importers": us_importers}

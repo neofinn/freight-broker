@@ -155,7 +155,8 @@
           <label class="wide">Where<select id="findSource">
             <option value="us_fleets">US companies with their own trucks</option>
             <option value="usda_suppliers">US food suppliers to USDA</option>
-            <option value="canada_importers">Canadian importers of US goods</option></select></label>
+            <option value="canada_importers">Canadian importers of US goods</option>
+            <option value="us_importers">US importers by ocean container (ImportYeti credits)</option></select></label>
           <label>Product<input id="findProduct" list="cargo" value="food" required></label>
           <label>State or province<input id="findState" maxlength="2" placeholder="All"></label>
           <label>How many<input id="findLimit" type="number" min="1" max="1000" value="50"></label>
@@ -226,6 +227,9 @@
     <div id="fields-email"></div>
     <h3>Text messages (Twilio)</h3>
     <div id="fields-sms"></div>
+    <h3>US import records (ImportYeti)</h3>
+    <p style="color: var(--muted); font-size: 13px; margin: 0 0 8px">Finds US companies that import by ocean container. 1 credit per 10 companies read.</p>
+    <div id="fields-importyeti"></div>
     <h3>Web search (Brave)</h3>
     <div id="fields-search"></div>
     <h3>OpenClaw browser agent</h3>
@@ -564,8 +568,8 @@ $("hireForm").addEventListener("submit", async (e) => {
   refresh();
 });
 freightForm("findForm", "findBtn", "findResult", async () => {
-  const { added } = await api("/api/freight/find", { method: "POST", body: { source: $("findSource").value, product: $("findProduct").value, state: $("findState").value, limit: Number($("findLimit").value) } });
-  return added ? `Added ${added} new shippers.` : "No new shippers. Try another product or state.";
+  const { added, credits } = await api("/api/freight/find", { method: "POST", body: { source: $("findSource").value, product: $("findProduct").value, state: $("findState").value, limit: Number($("findLimit").value) } });
+  return `${added ? `Added ${added} new shippers.` : "No new shippers. Try another product or state."} ${credits}`;
 });
 freightForm("batchForm", "batchBtn", "batchResult", async () =>
   (await api("/api/freight/emails", { method: "POST", body: { subject: $("batchSubject").value, body: $("batchBody").value, limit: Number($("batchLimit").value) } })).result);
@@ -613,7 +617,7 @@ function fieldRow(f) {
 }
 
 function renderConnections(data) {
-  for (const g of ["ai", "router", "email", "sms", "search", "openclaw", "freight", "behaviour"]) {
+  for (const g of ["ai", "router", "email", "sms", "importyeti", "search", "openclaw", "freight", "behaviour"]) {
     $(`fields-${g}`).replaceChildren(...data.fields.filter((f) => f.group === g).map(fieldRow));
   }
   $("provList").replaceChildren(...data.providers.map((p) => {

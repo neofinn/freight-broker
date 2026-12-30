@@ -38,7 +38,9 @@ to the version you had if the new one does not start.
 
 1. Sign in, open **Settings**, connect an AI model (a ScaleMax key is enough) and Email, and fill in **Freight brokerage** (company, address, reply
    contact, broker authority). No freight email goes out without those.
-2. **Freight, Find shippers:** pick a source, product and state.
+2. **Freight, Find shippers:** pick a source, product and state. **US importers** uses your ImportYeti API key from
+   Settings and costs 1 credit per 10 companies read, at most 10 credits a search and 20 a day unless you change it.
+   The same search again goes on where it stopped.
 3. **Find who books freight (OpenClaw):** the prospector checks five companies at a time and saves contacts with the page
    they came from.
 4. **Email everyone due today**, then read and send from Approvals.

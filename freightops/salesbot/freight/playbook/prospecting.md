@@ -6,6 +6,9 @@
    - `us_fleets`: US companies hauling their own goods. Has phone and usually email. Start here for FTL.
    - `usda_suppliers`: companies the US government buys food from. They ship truckloads for a living.
    - `canada_importers`: Canadian companies that import from the US. Cross-border truckloads.
+   - `us_importers`: US companies that import by ocean container, for FCL and the truckload from the port. Each search
+     spends the owner's ImportYeti credits, so use it when they ask for importers or containers, with a small limit.
+     Leaving state empty wastes fewer credits.
 3. Repeat the same search for the next companies. Known ones are skipped.
 4. Widen: next state, next product.
 
