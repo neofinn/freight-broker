@@ -4,6 +4,8 @@ The sales desk of the freight brokerage, on its own subdomain. Three bots find s
 containers (FCL), email them, prepare calls, follow up and coach you. **OpenClaw** is their browser: it opens company
 websites to find who books the freight.
 
+A **CRM** and a **TMS** are built in for managing what it collects, see below.
+
 It is a separate app with its own data, login and contacts. It started as a copy of
 [Salesbot](https://github.com/neofinn/salesbot) (the Python package is still called `salesbot`), and the two do not
 share anything at run time.
@@ -30,7 +32,7 @@ logins, messages or purchases.
 
 ## First day
 
-1. Sign in, open **Connections**, connect an AI model and Email, and fill in **Freight brokerage** (company, address, reply
+1. Sign in, open **Connections**, connect an AI model (a ScaleMax key is enough) and Email, and fill in **Freight brokerage** (company, address, reply
    contact, broker authority). No freight email goes out without those.
 2. **Freight, Find shippers:** pick a source, product and state.
 3. **Find who books freight (OpenClaw):** the prospector checks five companies at a time and saves contacts with the page
@@ -44,10 +46,27 @@ Rules built in: anyone who opts out is blocked for every bot; Canadian companies
 consent; three days between emails to one company; 50 freight emails a day unless you change it. Replies are not read
 automatically, so press **Do not contact** when someone asks to stop.
 
+## CRM and TMS
+
+The CRM and TMS tabs are FreightOps's own copies of [Kokal CRM](https://github.com/neofinn/kokal-crm) and
+[Kokal TMS](https://github.com/neofinn/kokal-tms). They start empty and share nothing with any other Kokal you run. One
+login opens everything; they listen only inside the container.
+
+- Every shipper found appears in the CRM as a lead within a minute. What you change in the CRM stays as you left it.
+- **Won**, pressed here or as an active account in the CRM, makes the shipper a customer in the TMS, ready for loads.
+- **Do not contact** and unsubscribes stop both sides.
+- Canadian shippers without recorded consent are in the CRM without their email address, so no campaign can reach them.
+- CRM campaigns are separate from the emails in Approvals: they send when you start them, through the mailbox you connect
+  under the CRM's own Email setup or Settings.
+
+To move to a newer CRM or TMS, change the commits at the top of the `Dockerfile` and install again. Their data is in
+`/data/crm` and `/data/tms`.
+
 ## Develop
 
 ```
 pip install -e '.[dev]' && pytest
+KOKAL_DIR=/path/with/crm-and-tms pytest tests/test_kokal.py   # with the real CRM and TMS (npm ci in both)
 python -m salesbot web     # http://127.0.0.1:8000
 ```
 

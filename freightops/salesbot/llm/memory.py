@@ -19,7 +19,7 @@ CHARS_PER_TOKEN = 4
 OUTPUT_RESERVE = 4096
 # Context windows by provider when the hunter has not measured the model.
 DEFAULT_CONTEXT = {
-    "anthropic": 200_000, "claude_code": 200_000, "openai": 128_000, "xai": 128_000,
+    "scalemax": 200_000, "anthropic": 200_000, "claude_code": 200_000, "openai": 128_000, "xai": 128_000,
     "gemini": 1_000_000, "openrouter": 128_000, "groq": 128_000, "ollama": 8_192,
 }
 

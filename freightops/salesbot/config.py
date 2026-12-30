@@ -23,8 +23,10 @@ def _env_list(name: str) -> list[str]:
 
 
 def pick_default_model(settings: Settings) -> str:
-    """Best available model for the staff: Claude API key, then the Claude Code CLI,
+    """Best available model for the staff: ScaleMax key, Claude API key, then the Claude Code CLI,
     then any other provider with a key, else Claude via the API."""
+    if settings.scalemax_api_key:
+        return "scalemax" + (f":{settings.scalemax_model}" if settings.scalemax_model else "")
     if settings.anthropic_api_key:
         return f"anthropic:{settings.anthropic_model}"
     if shutil.which(_env("CLAUDE_CLI", "claude")):
@@ -41,6 +43,8 @@ class Settings:
     # default for newly hired bots. Format: "<provider>:<model>".
     default_model: str = "anthropic:claude-opus-5-5"
     # Per-provider default models, used when a spec names only the provider.
+    # Empty: the newest Claude the ScaleMax key can use.
+    scalemax_model: str = ""
     anthropic_model: str = "claude-opus-5-5"
     openai_model: str = "gpt-5"
     xai_model: str = "grok-4"
@@ -51,6 +55,7 @@ class Settings:
     # "default" lets the Claude Code CLI pick its own model.
     claude_code_model: str = "default"
 
+    scalemax_api_key: str = ""
     anthropic_api_key: str = ""
     openai_api_key: str = ""
     xai_api_key: str = ""
@@ -102,6 +107,9 @@ class Settings:
     freight_authority: str = ""
     freight_daily_emails: int = 50
 
+    # Folder with the built-in Kokal CRM and TMS (crm/ and tms/). Empty = run without them.
+    kokal_dir: str = ""
+
     data_dir: str = "data"
     # When true, emails and SMS are queued for human approval instead of sent.
     require_approval: bool = True
@@ -116,6 +124,7 @@ class Settings:
         settings = cls(
             default_model=_env("SALESBOT_DEFAULT_MODEL", cls.default_model),
             default_model_auto=not _env("SALESBOT_DEFAULT_MODEL"),
+            scalemax_model=_env("SCALEMAX_MODEL"),
             anthropic_model=_env("ANTHROPIC_MODEL", cls.anthropic_model),
             openai_model=_env("OPENAI_MODEL", cls.openai_model),
             xai_model=_env("XAI_MODEL", cls.xai_model),
@@ -124,6 +133,7 @@ class Settings:
             groq_model=_env("GROQ_MODEL", cls.groq_model),
             ollama_model=_env("OLLAMA_MODEL", cls.ollama_model),
             claude_code_model=_env("CLAUDE_CODE_MODEL", cls.claude_code_model),
+            scalemax_api_key=_env("SCALEMAX_API_KEY"),
             anthropic_api_key=_env("ANTHROPIC_API_KEY"),
             openai_api_key=_env("OPENAI_API_KEY"),
             xai_api_key=_env("XAI_API_KEY"),
@@ -158,6 +168,7 @@ class Settings:
             freight_contact=_env("FREIGHT_CONTACT"),
             freight_authority=_env("FREIGHT_AUTHORITY"),
             freight_daily_emails=int(_env("FREIGHT_DAILY_EMAILS", "50")),
+            kokal_dir=_env("KOKAL_DIR"),
             data_dir=_env("SALESBOT_DATA_DIR", cls.data_dir),
             require_approval=_env_bool("SALESBOT_REQUIRE_APPROVAL", True),
             auto_refine=_env_bool("SALESBOT_AUTO_REFINE", True),

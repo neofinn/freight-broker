@@ -5,7 +5,7 @@ from __future__ import annotations
 from ..config import Settings
 from .base import LLMError, LLMResponse, Message, Provider, ToolCall, ToolResult, ToolSpec
 
-PROVIDERS = ("anthropic", "openai", "xai", "gemini", "openrouter", "groq", "ollama", "claude_code", "router")
+PROVIDERS = ("scalemax", "anthropic", "openai", "xai", "gemini", "openrouter", "groq", "ollama", "claude_code", "router")
 
 __all__ = [
     "PROVIDERS",
@@ -105,6 +105,10 @@ class LLMGateway:
         key = getattr(s, f"{name}_api_key", "")
         if not key:
             raise LLMError(f"No API key configured for {name}. Set {name.upper()}_API_KEY.")
+        if name == "scalemax":
+            from .scalemax_provider import ScaleMaxProvider
+
+            return ScaleMaxProvider(key)
         if name == "openai":
             from .openai_provider import OpenAICompatibleProvider
 

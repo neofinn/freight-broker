@@ -256,6 +256,11 @@ def setup_problems(settings: Settings) -> list[str]:
     return [label for key, label in needed.items() if not getattr(settings, key)]
 
 
+def needs_consent(row: dict[str, Any]) -> bool:
+    """Canada (CASL): no email until they agreed, published the address or do business with us."""
+    return (row["country"] == "CA" or row["email"].endswith(".ca")) and row["email_basis"] not in CONSENT
+
+
 async def email_problems(store: Store, row: dict[str, Any]) -> list[str]:
     """Why this prospect may not be emailed now. Empty when they may."""
     if not row["email"]:
@@ -265,7 +270,7 @@ async def email_problems(store: Store, row: dict[str, Any]) -> list[str]:
         problems.append("they opted out")
     if row["status"] in ("lost", "won"):
         problems.append(f"marked {row['status']}")
-    if (row["country"] == "CA" or row["email"].endswith(".ca")) and row["email_basis"] not in CONSENT:
+    if needs_consent(row):
         problems.append("Canada needs consent first, so phone them")
     last = await _all(store, "SELECT MAX(day) AS day FROM freight_touches WHERE lead_id = ? AND channel = 'email'"
                       " AND outcome = 'sent'", row["lead_id"])
