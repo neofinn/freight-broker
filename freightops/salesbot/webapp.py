@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import dataclasses
 import hashlib
 import hmac
 import logging
@@ -37,7 +38,7 @@ from .llm.hunter import hunt, load_hunt
 from .media.video import from_dict as video_from_dict
 from .media.video import render_mp4
 
-from .tools import ToolContext, ToolError
+from .tools import ToolContext, ToolError, openclaw
 from .tools.freight import send_batch
 
 log = logging.getLogger(__name__)
@@ -46,6 +47,7 @@ PKCE_COOKIE = "salesbot_or_verifier"
 OPENROUTER_AUTH = "https://openrouter.ai/auth"
 OPENROUTER_KEYS = "https://openrouter.ai/api/v1/auth/keys"
 CHAT_ID = "web"
+CHAT_WAIT = 25  # seconds one chat request waits for the reply
 
 LOGIN_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>FreightOps</title>
@@ -254,14 +256,35 @@ def create_app(team: Team, kokal: Kokal | None = None) -> FastAPI:
         text = body.text.strip()
         if not text:
             raise HTTPException(status_code=400, detail="Empty message")
-        try:
-            reply = await run_command(team, CHAT_ID, text)
-            if reply is None:
-                reply = await team.handle(CHAT_ID, text)
-        except Exception as exc:
-            log.exception("chat failed")
-            reply = f"Something went wrong: {type(exc).__name__}: {exc}"
-        return {"reply": reply}
+
+        async def work() -> str:
+            try:
+                reply = await run_command(team, CHAT_ID, text)
+                return await team.handle(CHAT_ID, text) if reply is None else reply
+            except Exception as exc:
+                log.exception("chat failed")
+                return f"Something went wrong: {type(exc).__name__}: {exc}"
+
+        job = secrets.token_hex(8)
+        jobs[job] = asyncio.create_task(work())
+        return await answer(job)
+
+    # Browsing takes minutes, longer than a browser or proxy keeps one request open. So the page asks again until the
+    # reply is there, and the work goes on if the page is closed.
+    jobs: dict[str, asyncio.Task[str]] = {}
+
+    async def answer(job: str) -> dict[str, str]:
+        done, _ = await asyncio.wait([jobs[job]], timeout=CHAT_WAIT)
+        if not done:
+            return {"job": job}
+        asyncio.get_running_loop().call_later(120, jobs.pop, job, None)  # in case this answer is lost on the way
+        return {"reply": jobs[job].result()}
+
+    @app.get("/api/chat/{job}", dependencies=api)
+    async def chat_reply(job: str) -> dict[str, str]:
+        if job not in jobs:
+            raise HTTPException(status_code=404, detail="FreightOps restarted while it was working on this. Send it again.")
+        return await answer(job)
 
     @app.get("/api/team", dependencies=api)
     async def roster() -> list[dict[str, Any]]:
@@ -356,6 +379,12 @@ def create_app(team: Team, kokal: Kokal | None = None) -> FastAPI:
 
     @app.post("/api/connections/test", dependencies=api)
     async def test_connection(body: TestIn) -> dict[str, Any]:
+        if body.provider == "openclaw":
+            try:
+                quick = dataclasses.replace(team.settings, openclaw_timeout=120)
+                return {"ok": True, "reply": (await openclaw.ask(quick, [{"role": "user", "content": openclaw.PING}], "freightops:test"))[:200]}
+            except ToolError as exc:
+                return {"ok": False, "error": str(exc)}
         if body.provider not in PROVIDER_LABELS:
             raise HTTPException(status_code=400, detail="Unknown provider")
         try:

@@ -56,6 +56,38 @@ async def _hunt(settings: Settings) -> None:
     print(json.dumps(result, indent=2))
 
 
+async def _openclaw(settings: Settings, mode: str) -> None:
+    """For deploy/openclaw.sh. openclaw-model prints OpenClaw settings that use the owner's ScaleMax key, for piping
+    into OpenClaw and not for reading; openclaw-test asks OpenClaw for a reply."""
+    import json
+
+    from .llm import LLMError
+    from .llm.scalemax_provider import ScaleMaxProvider
+    from .tools import ToolError
+    from .tools.openclaw import PING, ask
+
+    team = _make_team(settings)
+    await team.store.open()
+    await team.load_settings()
+    try:
+        s = team.settings
+        if mode == "openclaw-test":
+            print(await ask(s, [{"role": "user", "content": PING}], "freightops:test"))
+            return
+        if not s.scalemax_api_key:
+            raise SystemExit("Save your ScaleMax key in FreightOps, Settings first.")
+        base, model = await ScaleMaxProvider(s.scalemax_api_key).connection(s.scalemax_model)
+        print(json.dumps({
+            "models": {"mode": "merge", "providers": {"scalemax": {
+                "baseUrl": base, "api": "openai-completions", "apiKey": s.scalemax_api_key,
+                "models": [{"id": model, "name": model}]}}},
+            "agents": {"defaults": {"model": {"primary": f"scalemax/{model}"}}}}))
+    except (LLMError, ToolError) as exc:
+        raise SystemExit(str(exc)) from exc
+    finally:
+        await team.store.close()
+
+
 def _telegram(settings: Settings) -> None:
     from .telegram_bot import build_application
 
@@ -71,11 +103,14 @@ def _web(settings: Settings) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="salesbot")
-    parser.add_argument("mode", nargs="?", default="telegram", choices=["web", "telegram", "chat", "hunt"])
+    parser.add_argument("mode", nargs="?", default="telegram", choices=["web", "telegram", "chat", "hunt", "openclaw-model", "openclaw-test"])
     args = parser.parse_args()
     logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(name)s %(message)s")
     settings = Settings.from_env()
-    if args.mode == "hunt":
+    if args.mode.startswith("openclaw-"):
+        logging.disable(logging.INFO)
+        asyncio.run(_openclaw(settings, args.mode))
+    elif args.mode == "hunt":
         asyncio.run(_hunt(settings))
     elif args.mode == "chat":
         asyncio.run(_chat(settings))

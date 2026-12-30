@@ -1,3 +1,4 @@
+import asyncio
 from fastapi.testclient import TestClient
 
 from salesbot.agents import Team
@@ -48,3 +49,23 @@ def test_chat_commands_and_approvals(tmp_path):
         assert client.post("/api/pending/1/reject").json() == {"result": "No pending action #1."}
         assert client.post("/api/team/manager/fire").json() == {"result": "manager is core staff and can't be fired."}
         assert client.post("/api/chat", json={"text": "  "}).status_code == 400
+
+
+def test_a_long_job_is_collected_later(tmp_path, monkeypatch):
+    client, _ = make_client(tmp_path)
+    monkeypatch.setattr("salesbot.webapp.CHAT_WAIT", 0.05)
+
+    async def slow(self, chat_id, text):
+        await asyncio.sleep(0.2)
+        return "Found 5 shippers."
+
+    monkeypatch.setattr("salesbot.agents.Team.handle", slow)
+    with client:
+        started = client.post("/api/chat", json={"text": "scout the web"}).json()
+        assert list(started) == ["job"]
+        for _ in range(20):
+            answer = client.get(f"/api/chat/{started['job']}").json()
+            if "reply" in answer:
+                break
+        assert answer == {"reply": "Found 5 shippers."}
+        assert "restarted" in client.get("/api/chat/unknown").json()["detail"]

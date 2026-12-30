@@ -235,6 +235,8 @@
     <h3>OpenClaw browser agent</h3>
     <p style="color: var(--muted); font-size: 13px; margin: 0 0 8px">Lets the Manager and bots with <code>openclaw_browse</code> hand research to your own OpenClaw (formerly Clawdbot). Enable its OpenAI-compatible HTTP endpoint and keep the Gateway on localhost or a private network.</p>
     <div id="fields-openclaw"></div>
+    <div class="prov"><span class="name">OpenClaw (save first)</span><span class="result" id="clawResult"></span><button type="button" class="ghost" id="clawTest">Test</button></div>
+    <div id="clawProblem"></div>
     <h3>Freight brokerage</h3>
     <p style="color: var(--muted); font-size: 13px; margin: 0 0 8px">Printed on every freight sales email. None goes out until the first four are filled in.</p>
     <div id="fields-freight"></div>
@@ -296,12 +298,19 @@ async function send(text) {
   addMsg("user", text);
   const wait = addMsg("assistant thinking", "Working on it…");
   try {
-    const { reply } = await api("/api/chat", { method: "POST", body: { text } });
+    let { reply, job } = await api("/api/chat", { method: "POST", body: { text } });
+    for (let lost = 0; job && reply === undefined;) {
+      try { ({ reply } = await api(`/api/chat/${job}`)); lost = 0; }
+      catch (e) {
+        if (!(e instanceof TypeError) || ++lost > 20) throw e;  // a TypeError is a dropped connection
+        await new Promise((done) => setTimeout(done, 3000));
+      }
+    }
     wait.remove();
     addMsg("assistant", reply);
   } catch (e) {
     wait.remove();
-    addMsg("assistant", `Error: ${e.message}`);
+    addMsg("assistant", e instanceof TypeError ? "The connection to FreightOps dropped. Reload the page in a minute: the answer shows up here if it was finished." : `Error: ${e.message}`);
   } finally {
     $("sendBtn").disabled = false;
     refresh();
@@ -635,6 +644,14 @@ function renderConnections(data) {
       } }));
   }));
 }
+
+$("clawTest").addEventListener("click", async () => {
+  $("clawTest").disabled = true; $("clawResult").textContent = "testing, up to two minutes…";
+  const r = await api("/api/connections/test", { method: "POST", body: { provider: "openclaw" } }).catch((err) => ({ ok: false, error: err.message }));
+  $("clawResult").textContent = r.ok ? `✓ replied "${r.reply}"` : "";
+  $("clawProblem").replaceChildren(r.ok ? "" : el("div", { className: "notice bad", textContent: r.error }));
+  $("clawTest").disabled = false;
+});
 
 function renderRouter(r) {
   const h = r.hunt || {};

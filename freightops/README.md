@@ -52,6 +52,14 @@ Rules built in: anyone who opts out is blocked for every bot; Canadian companies
 consent; three days between emails to one company; 50 freight emails a day unless you change it. Replies are not read
 automatically, so press **Do not contact** when someone asks to stop.
 
+## OpenClaw
+
+The bots give OpenClaw one browsing task at a time and wait for its report. It only reads and reports; emails still go
+through Approvals. OpenClaw thinks with its own AI model, so it needs a key of its own. **Settings, OpenClaw, Test** asks it
+for a reply and says what is wrong. To let it use the ScaleMax key saved in FreightOps, run on the server:
+
+    bash /opt/freightops/freightops/deploy/openclaw.sh --scalemax
+
 ## CRM and TMS
 
 The CRM and TMS tabs are FreightOps's own copies of [Kokal CRM](https://github.com/neofinn/kokal-crm) and
