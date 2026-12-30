@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "freight-broker"
+version = "0.1.0"
+description = "An AI team that runs the day-to-day work of a US/Canada freight brokerage, with a person approving every commitment"
+requires-python = ">=3.11"
+dependencies = ["anthropic>=2.25,<3"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+broker = "freight_broker.cli:main"
+
+[tool.setuptools]
+packages = ["freight_broker"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

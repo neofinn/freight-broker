@@ -1,0 +1,58 @@
+# FreightOps
+
+The sales desk of the freight brokerage, on its own subdomain. Three bots find shippers with full truckloads (FTL) and
+containers (FCL), email them, prepare calls, follow up and coach you. **OpenClaw** is their browser: it opens company
+websites to find who books the freight.
+
+It is a separate app with its own data, login and contacts. It started as a copy of
+[Salesbot](https://github.com/neofinn/salesbot) (the Python package is still called `salesbot`), and the two do not
+share anything at run time.
+
+## Install or update
+
+On the server that runs Caddy and OpenClaw, as root:
+
+```
+curl -fsSL https://raw.githubusercontent.com/neofinn/freight-broker/main/freightops/deploy/install.sh | bash -s -- freightops.example.com
+```
+
+First add a DNS A record for the address, pointing to the server. The installer:
+
+1. puts the code in `/opt/freightops` and makes a sign-in token, printed at the end;
+2. starts the `freightops` container, reachable only from the server itself;
+3. finds the OpenClaw container, turns on its task endpoint (`gateway.http.endpoints.chatCompletions`), and links the two
+   over a private network. An older OpenClaw may restart once for this;
+4. adds the address to the Caddy already running. It backs up the Caddyfile and puts it back if Caddy refuses the change.
+   A small job repeats steps 3 and 4 every 10 minutes if needed, because updating another app can undo them.
+
+The endpoint can do anything OpenClaw can, so keep OpenClaw's token private. FreightOps asks it for research only: no
+logins, messages or purchases.
+
+## First day
+
+1. Sign in, open **Connections**, connect an AI model and Email, and fill in **Freight brokerage** (company, address, reply
+   contact, broker authority). No freight email goes out without those.
+2. **Freight, Find shippers:** pick a source, product and state.
+3. **Find who books freight (OpenClaw):** the prospector checks five companies at a time and saves contacts with the page
+   they came from.
+4. **Email everyone due today**, then read and send from Approvals.
+5. Work **Reach today**: call, press what happened, and the next follow-up is set.
+6. **Teach the team** your own way of selling. The bots read it, with the playbook in `salesbot/freight/playbook/`, before
+   every task.
+
+Rules built in: anyone who opts out is blocked for every bot; Canadian companies are not emailed until you record their
+consent; three days between emails to one company; 50 freight emails a day unless you change it. Replies are not read
+automatically, so press **Do not contact** when someone asks to stop.
+
+## Develop
+
+```
+pip install -e '.[dev]' && pytest
+python -m salesbot web     # http://127.0.0.1:8000
+```
+
+| Look at | Command, in `/opt/freightops/freightops` |
+|---|---|
+| Logs | `docker compose logs -f` |
+| OpenClaw link | `bash deploy/openclaw.sh` |
+| HTTPS | `bash deploy/caddy.sh` |

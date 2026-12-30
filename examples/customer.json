@@ -1,0 +1,9 @@
+{
+  "name": "Great Lakes Foods",
+  "address": "100 Example Rd, Mississauga, ON",
+  "email": "shipping@greatlakesfoods.example",
+  "approved": true,
+  "credit_limit": 50000,
+  "currency": "USD",
+  "terms_days": 30
+}
