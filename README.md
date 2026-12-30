@@ -15,6 +15,8 @@ An AI team that does the daily work of a freight brokerage in the USA and Canada
 
 The agents have no tool that approves, sends, pays, or edits a customer or carrier record. The rules live in ordinary code, so an agent cannot talk its way past them. [docs/compliance.md](docs/compliance.md) lists them.
 
+**[FreightOps](freightops/README.md)** is the sales desk as a web app on its own subdomain: it finds shippers, writes the emails, plans the calls and uses OpenClaw to find who books the freight. It runs separately from the tools below.
+
 ## Try it
 
 Needs Python 3.11 or later.
