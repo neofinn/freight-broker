@@ -28,7 +28,7 @@ Reply with your findings as plain text: short, structured, with sources."""
 async def _openclaw_browse(args: dict[str, Any], ctx: ToolContext) -> str:
     s = ctx.settings
     if not (s.openclaw_url and s.openclaw_token):
-        raise ToolError("OpenClaw is not connected (set the OpenClaw Gateway URL and token in Connections).")
+        raise ToolError("OpenClaw is not connected (set the OpenClaw Gateway URL and token in Settings).")
     body = {
         "model": f"openclaw:{s.openclaw_agent or 'main'}",
         "messages": [{"role": "system", "content": BRIEF}, {"role": "user", "content": args["task"]}],

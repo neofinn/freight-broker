@@ -114,7 +114,7 @@
     <button data-view="tms" title="Loads, carriers, rate confirmations, invoices">TMS</button>
   </nav>
   <div class="pills" id="status"></div>
-  <button class="ghost" id="openConn">Connections</button>
+  <button class="ghost" id="openConn">Settings</button>
   <form method="post" action="/logout"><button class="ghost" title="Sign out">Sign out</button></form>
 </header>
 <main>
@@ -205,9 +205,10 @@
 <iframe class="app" id="view-crm" title="CRM" hidden></iframe>
 <iframe class="app" id="view-tms" title="TMS" hidden></iframe>
 <dialog id="conn">
-  <div class="dlg-head"><h2>Connections</h2><button class="ghost" id="closeConn">Close</button></div>
+  <div class="dlg-head"><h2>Settings</h2><button class="ghost" id="closeConn">Close</button></div>
   <div class="dlg-body">
     <div id="connNotice"></div>
+    <div id="updates"></div>
     <h3>Sign in to an AI</h3>
     <div class="signin">
       <p><strong>Sign in with OpenRouter</strong>: one login gives the team Claude, GPT, Grok, Gemini and more. No key to copy.</p>
@@ -401,7 +402,7 @@ async function loadFreight() {
   } });
   $("freightTop").replaceChildren(
     f.started ? "" : el("div", { className: "card" }, el("p", { textContent: "Three bots that find shippers, write to them, prepare calls and coach you." }), start),
-    f.missing.length ? el("div", { className: "notice", textContent: `Before any email goes out, add in Connections, Freight brokerage: ${f.missing.join(", ")}.` }) : "",
+    f.missing.length ? el("div", { className: "notice", textContent: `Before any email goes out, add in Settings, Freight brokerage: ${f.missing.join(", ")}.` }) : "",
     el("div", { className: "stats", style: "margin-top:10px" }, stat(total, "shippers"), stat(f.results.due_today, "due today"),
       stat(f.results.calls_today, "calls today"), stat(f.results.emails_today, "emails today"), stat(s.qualified, "interested"), stat(s.won, "customers")));
   $("cargo").replaceChildren(...f.cargo.map((c) => el("option", { value: c })));
@@ -467,7 +468,7 @@ async function loadApps() {
     el("div", { className: "row" },
       el("a", { href: a.install_link, target: "_blank", textContent: "Open / install on phone" }),
       el("a", { href: `/api/apps/${a.slug}/native.zip`, textContent: "Native project (Android + iOS)" })),
-    a.needs_public_url ? el("div", { className: "meta", textContent: "Set the server's public address in Connections so phones can reach it." }) : null,
+    a.needs_public_url ? el("div", { className: "meta", textContent: "Set the server's public address in Settings so phones can reach it." }) : null,
   )) : [el("div", { className: "meta", textContent: "No apps yet." })]));
 }
 
@@ -656,7 +657,42 @@ function renderRouter(r) {
   );
 }
 
+// Updates: the server's updater does the work, and FreightOps is offline for a few seconds while it restarts.
+let updateTimer;
+async function loadUpdates(wasBusy = false) {
+  clearTimeout(updateTimer);
+  let u;
+  try { u = await api("/api/updates"); }
+  catch { if (wasBusy) updateTimer = setTimeout(() => loadUpdates(true), 4000); return; }
+  const short = (v) => (v ? v.slice(0, 7) : "unknown");
+  const busy = !!u.requested || u.state === "updating";
+  if (wasBusy && !busy && u.state === "done" && !u.newer) { location.reload(); return; }
+  const line = !u.available ? "Run the install command on the server once more to switch on updates from here."
+    : u.requested === "check" ? "Looking for a new version…"
+    : busy ? "Updating… Your data is backed up first. This takes a few minutes, and the page reloads by itself."
+    : u.state === "failed" ? u.message
+    : u.newer ? `A new version is ready: ${short(u.latest)}.` : u.latest ? "You have the newest version." : "";
+  const ask = (kind) => async () => {
+    try { await api(`/api/updates/${kind}`, { method: "POST" }); } catch (e) { notice(e.message, "bad"); }
+    loadUpdates(true);
+  };
+  const auto = el("input", { type: "checkbox", checked: u.auto, style: "flex:none", onchange: (e) =>
+    api("/api/updates/auto", { method: "PUT", body: { auto: e.target.checked } }).catch((err) => notice(err.message, "bad")) });
+  $("updates").replaceChildren(el("h3", { textContent: "Updates" }),
+    el("div", { className: "signin" },
+      el("p", {}, u.available ? el("strong", { textContent: `Version ${short(u.installed)}` }) : "", el("br"),
+        el("span", { style: u.state === "failed" && !busy ? "color:var(--bad)" : "", textContent: line })),
+      ...(u.available ? [
+        el("button", { type: "button", textContent: "Update now", disabled: busy || !u.newer, onclick: ask("update") }),
+        el("button", { type: "button", className: "ghost", textContent: "Check for updates", disabled: busy, onclick: ask("check") }),
+        el("label", { style: "flex-basis:100%;display:flex;gap:8px;align-items:center;font-size:13px" }, auto,
+          "Update by itself every night. Your data is backed up first."),
+      ] : [])));
+  if (busy) updateTimer = setTimeout(() => loadUpdates(true), 4000);
+}
+
 async function openConnections() {
+  loadUpdates();
   Object.keys(edits).forEach((k) => delete edits[k]);
   renderConnections(await api("/api/connections"));
   api("/api/router").then(renderRouter).catch(() => {});

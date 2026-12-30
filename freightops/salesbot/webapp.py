@@ -14,7 +14,7 @@ import secrets
 import time
 from contextlib import asynccontextmanager
 from importlib import resources
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from fastapi import Body, Depends, FastAPI, Form, HTTPException, Request
@@ -30,6 +30,7 @@ from .apps.pwa import SERVICE_WORKER, head_tags, manifest
 from .commands import run_command
 from .connections import PROVIDER_LABELS
 from .freight import desk, sources
+from . import updates
 from .kokal import NAMES as KOKAL, PUBLIC, Kokal
 from .llm import Message
 from .llm.hunter import hunt, load_hunt
@@ -100,6 +101,10 @@ class BatchIn(BaseModel):
 
 class IdsIn(BaseModel):
     ids: list[int]
+
+
+class AutoIn(BaseModel):
+    auto: bool
 
 
 class LessonIn(BaseModel):
@@ -366,6 +371,24 @@ def create_app(team: Team, kokal: Kokal | None = None) -> FastAPI:
         except Exception as exc:  # report any provider failure to the UI
             return {"ok": False, "error": f"{type(exc).__name__}: {exc}"[:500]}
         return {"ok": True, "reply": resp.text[:200]}
+
+    # --- updates --------------------------------------------------------------
+
+    @app.exception_handler(updates.UpdateError)
+    async def update_error(request: Request, exc: updates.UpdateError) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=400)
+
+    @app.get("/api/updates", dependencies=api)
+    async def update_status() -> dict[str, Any]:
+        return updates.status()
+
+    @app.post("/api/updates/{kind}", dependencies=api)
+    async def ask_update(kind: Literal["update", "check"]) -> dict[str, Any]:
+        return updates.request(kind)
+
+    @app.put("/api/updates/auto", dependencies=api)
+    async def auto_update(body: AutoIn) -> dict[str, Any]:
+        return updates.set_auto(body.auto)
 
     # --- freight sales ----------------------------------------------------------
 

@@ -290,7 +290,7 @@ def fill(text: str, row: dict[str, Any]) -> str:
 async def write_email(store: Store, settings: Settings, lead_id: int, subject: str, body: str) -> dict[str, Any]:
     """The finished email, or a FreightError saying why it cannot go."""
     if missing := setup_problems(settings):
-        raise FreightError(f"Fill in Connections, Freight brokerage first: {', '.join(missing)}")
+        raise FreightError(f"Fill in Settings, Freight brokerage first: {', '.join(missing)}")
     row = await prospect(store, lead_id)
     if problems := await email_problems(store, row):
         raise FreightError(f"{row['company']}: {'; '.join(problems)}")

@@ -775,7 +775,7 @@ class Team:
             await self.store.add_agent_to_team(freight.TEAM, name)
         missing = desk.setup_problems(self.settings)
         return f"The freight sales team is ready: {', '.join(freight.NAMES)}." + (
-            f" Before it can email, fill in Connections, Freight brokerage: {', '.join(missing)}." if missing else "")
+            f" Before it can email, fill in Settings, Freight brokerage: {', '.join(missing)}." if missing else "")
 
     async def teach_freight(self, lesson: str) -> str:
         try:

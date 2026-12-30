@@ -9,10 +9,13 @@ services:
     environment:
       SALESBOT_DATA_DIR: /data
       SALESBOT_WEB_HOST: 0.0.0.0
+      UPDATE_DIR: /update
     ports:
       - "127.0.0.1:8140:8000"
     volumes:
       - data:/data
+      - /var/lib/freightops-update:/update:ro        # Update now: deploy/updater.sh
+      - /var/lib/freightops-update/ask:/update/ask
     mem_limit: 1536m   # FreightOps, its CRM and its TMS
     restart: unless-stopped
     healthcheck:

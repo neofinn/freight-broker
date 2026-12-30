@@ -30,9 +30,13 @@ First add a DNS A record for the address, pointing to the server. The installer:
 The endpoint can do anything OpenClaw can, so keep OpenClaw's token private. FreightOps asks it for research only: no
 logins, messages or purchases.
 
+After that, update in **Settings, Updates**: **Update now**, or leave nightly updates on (03:40 server time, on by default).
+Each update first copies the data to `/var/backups/freightops` (the last 7 are kept, readable by root only), and goes back
+to the version you had if the new one does not start.
+
 ## First day
 
-1. Sign in, open **Connections**, connect an AI model (a ScaleMax key is enough) and Email, and fill in **Freight brokerage** (company, address, reply
+1. Sign in, open **Settings**, connect an AI model (a ScaleMax key is enough) and Email, and fill in **Freight brokerage** (company, address, reply
    contact, broker authority). No freight email goes out without those.
 2. **Freight, Find shippers:** pick a source, product and state.
 3. **Find who books freight (OpenClaw):** the prospector checks five companies at a time and saves contacts with the page
@@ -75,3 +79,4 @@ python -m salesbot web     # http://127.0.0.1:8000
 | Logs | `docker compose logs -f` |
 | OpenClaw link | `bash deploy/openclaw.sh` |
 | HTTPS | `bash deploy/caddy.sh` |
+| Last update | `cat /var/lib/freightops-update/last.log` |
