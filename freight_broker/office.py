@@ -11,6 +11,7 @@ from decimal import Decimal
 
 from . import documents, rules
 from .money import OfficeError, cents, convert, currency, scale, show
+from .sales import Sales
 from .store import Store
 
 EQUIPMENT = ("dry_van", "reefer", "flatbed", "step_deck", "straight_truck")
@@ -33,7 +34,7 @@ def _text(value, label) -> str:
     return value.strip()
 
 
-class Office:
+class Office(Sales):
     def __init__(self, store: Store, firm: dict, today=None):
         self.store = store
         self.firm = firm
@@ -195,6 +196,7 @@ class Office:
             "needs_attention": attention,
             "open_issues": self.store.all("SELECT id, load_id, kind, note FROM issues WHERE resolved_on IS NULL"),
             "waiting_for_approval": [{"approval_id": a["id"], "summary": a["summary"]} for a in self.approvals()],
+            "leads_to_follow_up": self.follow_ups(),
             "carrier_insurance_expiring": self.store.all(
                 "SELECT id AS carrier_id, name, insurance_expires FROM carriers "
                 "WHERE insurance_expires <= ? AND do_not_use = 0", soon

@@ -2,12 +2,14 @@
 
 import argparse
 import asyncio
+import csv
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
-from . import demo
+from . import demo, leads
 from .money import OfficeError
 from .office import Office
 from .store import FIRM_TEMPLATE, Store, load_firm
@@ -42,7 +44,22 @@ def parser() -> argparse.ArgumentParser:
 
     add("demo", "walk one load through the office, with no AI and no setup")
     add("init", "create the records folder and firm.json")
-    add("setup-team", "create or update the AI team in your Claude account")
+    add("setup-team", "create or update the AI team in your Claude account",
+        arg("--web", action="store_true", help="let the Lead Researcher search and read the internet"))
+    add("find-leads", "find companies that import or export a product",
+        arg("where", choices=["canada", "us-import", "us-export"],
+            help="canada is free; the US searches use your ImportYeti credits"),
+        arg("product", help="a word such as poultry, or the start of an HS code such as 0207"),
+        arg("--region", type=str.upper, help="two-letter state or province"),
+        arg("--limit", type=int, default=50, help="most companies to look at (default 50)"))
+    add("import-leads", "add leads from an ImportGenius, Panjiva or other CSV export", file,
+        arg("--source", required=True, help="where the file came from"))
+    add("import-contacts", "add contacts from a CSV: company, name, title, email, phone, basis, source", file)
+    add("leads", "list leads, biggest first", arg("--status"), arg("--limit", type=int, default=25),
+        arg("--csv", type=Path, help="save them to a file instead, for example to look up contacts in Clay"))
+    add("lead", "show everything on one lead", ident)
+    add("won", "mark a lead as a customer", ident, arg("--note", required=True))
+    add("opt-out", "never email an address or company domain again", arg("address"), arg("--note", default="asked us to stop"))
     add("work", "give the team a job", arg("message", help="what you need, or - to read it from standard input"),
         arg("--session", help="continue an earlier session"),
         arg("--budget", type=int, default=10, help="most to spend on a new session, in US dollars (default 10)"))
@@ -96,7 +113,7 @@ def approve(office: Office, args) -> None:
         return
     office.decide(args.id, True, args.note, seen=row["summary"])
     out("Approved.")
-    if row["kind"] in ("quote", "tender", "invoice", "message"):
+    if row["kind"] in ("quote", "tender", "invoice", "message", "outreach"):
         out("The email is written. See `broker outbox` to send it.")
     if row["kind"] == "carrier_payment":
         out("Send the money from your bank, then record it with `broker carrier-paid`.")
@@ -114,7 +131,7 @@ def talk(office: Office, args) -> None:
     async def go():
         async with AsyncAnthropic(max_retries=5) as client:
             if args.command == "setup-team":
-                await team.set_up(client, tools, path)
+                await team.set_up(client, tools, path, args.web)
                 out("The team is ready. Try: broker work \"What needs my attention today?\"")
                 return
             if not path.exists():
@@ -136,6 +153,36 @@ def talk(office: Office, args) -> None:
         if isinstance(error, TypeError) and "authentication" not in str(error):
             raise
         raise OfficeError(f"Claude could not be reached: {error}") from None
+
+
+def find_leads(office: Office, args) -> None:
+    if args.limit < 1:
+        raise OfficeError("The limit must be at least 1")
+    if args.where == "canada":
+        found = leads.from_canada(args.data, args.product, args.region, args.limit)
+    else:
+        trade = args.where.removeprefix("us-")
+        found, cost = leads.from_importyeti(trade, args.product, args.region, args.limit, office.today)
+        out(cost)
+    added, updated = office.save_leads(found)
+    out(f"{added} new leads, {updated} already known. See `broker leads`")
+
+
+def show_leads(office: Office, args) -> None:
+    rows = office.list_leads(args.status, args.limit)
+    if args.csv:
+        with args.csv.open("w", newline="", encoding="utf-8") as file:
+            writer = csv.DictWriter(file, ["company", "website", "country", "region", "products"])
+            writer.writeheader()
+            for row in rows:
+                # A leading = + - @ would run as a formula in Excel.
+                writer.writerow({title: re.sub(r"^(?=[=+@-])", "'", str(row["name" if title == "company" else title] or ""))
+                                 for title in writer.fieldnames})
+        out(f"Saved {len(rows)} leads to {args.csv}")
+        return
+    for row in rows:
+        out(f"{row['lead_id']:>5}  {row['status']:<14} {row['country']} {row['region'] or '':<3} {row['name']}  "
+            f"({row['volume']} {row['volume_unit']}, {row['contacts']} contacts)")
 
 
 def dispatch(args) -> None:
@@ -161,9 +208,31 @@ def dispatch(args) -> None:
                 out(f"Load {item['load_id']}: {item['problem']}")
             for item in board["open_issues"]:
                 out(f"Load {item['load_id']}: issue #{item['id']}, {item['kind']}: {item['note']}")
+            for item in board["leads_to_follow_up"]:
+                out(f"Lead {item['lead_id']}: {item['name']} has not answered since {item['last_email']}")
             for item in board["carrier_insurance_expiring"]:
                 out(f"{item['name']}: insurance expires {item['insurance_expires']}")
             out(f"{len(board['waiting_for_approval'])} request(s) waiting for you, {len(office.outbox())} email(s) to send")
+        case "find-leads":
+            find_leads(office, args)
+        case "import-leads":
+            added, updated = office.save_leads(leads.from_csv(args.file, args.source))
+            out(f"{added} new leads, {updated} already known.")
+        case "import-contacts":
+            saved, problems = office.save_contacts(leads.read_csv(args.file))
+            for problem in problems:
+                out(problem)
+            out(f"{saved} contacts saved, {len(problems)} rows skipped.")
+        case "leads":
+            show_leads(office, args)
+        case "lead":
+            out(json.dumps(office.lead_file(args.id), indent=2, ensure_ascii=False))
+        case "won":
+            office.won(args.id, args.note)
+            out("Marked as a customer. Add their billing record with `broker customer`.")
+        case "opt-out":
+            office.opt_out(args.address, args.note)
+            out("They will not be emailed again.")
         case "loads":
             for row in office.list_loads(args.status):
                 out(f"{row['id']:>5}  {row['status']:<11} {row['pickup_date']}  {row['origin_city']}, {row['origin_region']} "

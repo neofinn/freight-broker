@@ -189,4 +189,53 @@ def build_tools(office: Office) -> dict:
         """Ask a person to do something agents cannot, such as verify a new carrier, find a market rate or add a customer."""
         return office.request_task(subject, details, load_id)
 
+    @tool
+    def list_leads(
+        status: Literal["new", "contacted", "interested", "not_now", "not_interested", "customer"] | None = None,
+        limit: int = 25,
+    ):
+        """Companies that might need freight moved, biggest first, with what they import or export."""
+        return office.list_leads(status, limit)
+
+    @tool
+    def view_lead(lead_id: int):
+        """One lead in full: what they ship, the people known there, whether each may be emailed and why not, and the history."""
+        return office.lead_file(lead_id)
+
+    @tool
+    def add_contact(
+        lead_id: int, name: str, title: str, source: str,
+        basis: Literal["published", "gave_it_to_us", "existing_relationship", "data_provider"],
+        email: str = "", phone: str = "",
+    ):
+        """Record a person or business address at a lead. Only record details you actually saw. Never work out an address from a pattern.
+
+        Args:
+            name: The person, or empty for a general address such as shipping@.
+            source: The exact web page, or who supplied it.
+            basis: published only when the company shows it on its own page for business contact, with no notice refusing marketing.
+        """
+        return {"contact_id": office.add_contact(lead_id, name, title, email, phone, basis, source)}
+
+    @tool
+    def request_outreach(lead_id: int, contact_id: int, subject: str, body: str):
+        """Ask a person to approve a sales email to a lead. The firm's name, address and opt-out line are added for you."""
+        return office.request_outreach(lead_id, contact_id, subject, body)
+
+    @tool
+    def log_reply(lead_id: int, outcome: Literal["interested", "not_now", "not_interested"], note: str):
+        """Record what a lead answered."""
+        office.log_reply(lead_id, outcome, note)
+        return "Recorded"
+
+    @tool
+    def opt_out(address: str, reason: str):
+        """Stop all sales email to an address, or to a whole company by its domain. Use it at once when anyone asks, in any words.
+
+        Args:
+            address: An email address, or a domain such as example.com.
+        """
+        office.opt_out(address, reason)
+        return "They will not be emailed again"
+
     return tools

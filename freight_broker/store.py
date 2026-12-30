@@ -57,11 +57,28 @@ CREATE TABLE IF NOT EXISTS approvals (
 CREATE TABLE IF NOT EXISTS outbox (
   id INTEGER PRIMARY KEY, approval_id INTEGER NOT NULL REFERENCES approvals(id), recipient TEXT NOT NULL,
   subject TEXT NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL, sent_at TEXT);
+CREATE TABLE IF NOT EXISTS leads (
+  id INTEGER PRIMARY KEY, key TEXT NOT NULL, name TEXT NOT NULL, country TEXT NOT NULL, region TEXT, city TEXT,
+  address TEXT, website TEXT, phone TEXT, products TEXT, volume INTEGER NOT NULL, volume_unit TEXT NOT NULL,
+  source TEXT NOT NULL, status TEXT NOT NULL, added_on TEXT NOT NULL, UNIQUE (key, country));
+CREATE TABLE IF NOT EXISTS contacts (
+  id INTEGER PRIMARY KEY, lead_id INTEGER NOT NULL REFERENCES leads(id), name TEXT NOT NULL, title TEXT NOT NULL,
+  email TEXT, phone TEXT NOT NULL, basis TEXT NOT NULL, source TEXT NOT NULL, added_on TEXT NOT NULL,
+  UNIQUE (lead_id, email));
+CREATE TABLE IF NOT EXISTS outreach (
+  approval_id INTEGER PRIMARY KEY REFERENCES approvals(id), lead_id INTEGER NOT NULL REFERENCES leads(id),
+  contact_id INTEGER NOT NULL REFERENCES contacts(id), approved_on TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS lead_events (
+  id INTEGER PRIMARY KEY, lead_id INTEGER NOT NULL REFERENCES leads(id), at TEXT NOT NULL, kind TEXT NOT NULL,
+  note TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS do_not_contact (value TEXT PRIMARY KEY, reason TEXT NOT NULL, added_on TEXT NOT NULL);
 """
 
 FIRM_TEMPLATE = {
     "name": "Your Brokerage Inc.",
     "address": "",
+    "phone": "",
+    "reply_email": "",
     "country": "US",
     "region": "",
     "us_broker_authority": "",

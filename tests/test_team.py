@@ -14,7 +14,7 @@ from freight_broker.tools import build_tools
 
 NOW = "2027-03-01T00:00:00Z"
 FORBIDDEN = {"decide", "review", "save_customer", "save_carrier", "customer_accepted", "record_payment", "mark_sent",
-             "resolve_issue", "cancel", "carrier_fell_off"}
+             "resolve_issue", "cancel", "carrier_fell_off", "save_leads", "save_contacts", "won"}
 
 
 class FakeApi:
@@ -149,15 +149,23 @@ def test_set_up_creates_once_then_updates(api, tmp_path):
 
     async def go():
         async with AsyncAnthropic(api_key="test", base_url=api.url) as client:
-            first = await team.set_up(client, tools, path)
-            assert await team.set_up(client, tools, path) == first
+            first = await team.set_up(client, tools, path, True)
+            assert await team.set_up(client, tools, path, True) == first
 
     asyncio.run(go())
-    assert len(api.agents) == 6
+    assert len(api.agents) == 8
     lead = api.requests[-1][1]
     assert lead["version"] == 1
     roster = lead["multiagent"]["subagents"]["predefined_agents"]
-    assert len(roster) == 5 and all(entry["version"] == 2 for entry in roster)
+    assert len(roster) == 7 and all(entry["version"] == 2 for entry in roster)
+
+
+def test_only_the_researcher_gets_the_web():
+    tools = build_tools(Desk().office)
+    for key, role in {**team.SPECIALISTS, "lead": team.LEAD}.items():
+        kinds = [tool["type"] for tool in team.agent_settings(role, tools, web=True)["tools"]]
+        assert ("agent_toolset_20260401" in kinds) == (key == "lead_researcher")
+        assert "agent_toolset_20260401" not in [t["type"] for t in team.agent_settings(role, tools)["tools"]]
 
 
 def test_work_runs_tools_and_survives_a_dropped_stream(api):

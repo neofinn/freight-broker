@@ -17,7 +17,7 @@ class Desk:
 
     def __init__(self, path=":memory:", **firm):
         settings = FIRM_TEMPLATE | {
-            "name": "Test Freight", "region": "NY", "us_broker_authority": "MC1", "us_bond_or_trust_active": True,
+            "name": "Test Freight", "address": "1 T St", "reply_email": "us@test.example", "region": "NY", "us_broker_authority": "MC1", "us_bond_or_trust_active": True,
             "ontario_trust_account": True, "usd_cad": 1.4, "usd_cad_as_of": day(0)} | firm
         self.now = TODAY
         self.office = Office(Store(path), settings, today=lambda: self.now)
