@@ -25,6 +25,7 @@ class Field:
 
 
 FIELDS: tuple[Field, ...] = (
+    Field("scalemax_api_key", "ScaleMax API key", "ai", "secret", "from dashboard.scalemax.pro"),
     Field("anthropic_api_key", "Anthropic (Claude) API key", "ai", "secret", "sk-ant-..."),
     Field("openai_api_key", "OpenAI API key", "ai", "secret", "sk-..."),
     Field("xai_api_key", "xAI (Grok) API key", "ai", "secret", "xai-..."),
@@ -60,6 +61,7 @@ FIELDS: tuple[Field, ...] = (
 FIELDS_BY_KEY = {f.key: f for f in FIELDS}
 
 PROVIDER_LABELS = {
+    "scalemax": "ScaleMax (Claude, GPT, Gemini, Grok & more with one key)",
     "anthropic": "Anthropic Claude",
     "openai": "OpenAI",
     "xai": "xAI Grok",

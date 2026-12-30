@@ -1,6 +1,7 @@
+import httpx
 import pytest
 
-from salesbot.config import Settings
+from salesbot.config import Settings, pick_default_model
 from salesbot.llm import LLMError, LLMGateway, Message, ToolCall, ToolResult
 from salesbot.llm.anthropic_provider import AnthropicProvider
 from salesbot.llm.gemini_provider import GeminiProvider
@@ -69,3 +70,44 @@ def test_split_message():
     chunks = split_message("a" * 10 + "\n" + "b" * 10, limit=12)
     assert chunks == ["a" * 10, "b" * 10]
     assert split_message("x" * 25, limit=10) == ["x" * 10, "x" * 10, "x" * 5]
+
+
+MODELS = [{"id": i, "capabilities": {"chat_completions": True, "tools": tools}} for i, tools in (
+    ("gpt-6-sol", True), ("claude-opus-4-8[1m]", True), ("claude-opus-5[1m]", True), ("claude-opus-5-5[1m]", True),
+    ("claude-opus-9", False), ("claude-sonnet-5-6[1m]", True))]
+
+
+async def test_scalemax_finds_the_key_type_and_newest_claude(monkeypatch):
+    from salesbot.llm import scalemax_provider as sm
+    from salesbot.llm.base import LLMResponse
+
+    asked = []
+
+    async def get(self, base, path):
+        asked.append((base, path))
+        ok = base.endswith("/token/v1")
+        return httpx.Response(200 if ok else 401, json={"data": MODELS}, request=httpx.Request("GET", base))
+
+    async def complete(self, model, system, messages, tools):
+        return LLMResponse(Message("assistant", f"{model} at {self.client.base_url}"))
+
+    monkeypatch.setattr(sm.ScaleMaxProvider, "_get", get)
+    monkeypatch.setattr(OpenAICompatibleProvider, "complete", complete)
+    s = Settings(scalemax_api_key="k", anthropic_api_key="a")
+    assert pick_default_model(s) == "scalemax"
+    gateway = LLMGateway(s)
+    answer = await gateway.complete("scalemax", "", [Message("user", "hi")], [])
+    assert answer.text == "claude-opus-5-5[1m] at https://api.scalemax.pro/token/v1/"
+    assert (await gateway.complete("scalemax:gpt-6-sol", "", [Message("user", "hi")], [])).text.startswith("gpt-6-sol")
+    assert len(asked) == 3  # looked up once
+
+
+async def test_scalemax_wrong_key_is_said_plainly(monkeypatch):
+    from salesbot.llm import scalemax_provider as sm
+
+    async def get(self, base, path):
+        return httpx.Response(401)
+
+    monkeypatch.setattr(sm.ScaleMaxProvider, "_get", get)
+    with pytest.raises(LLMError, match="did not accept this key"):
+        await LLMGateway(Settings(scalemax_api_key="k")).complete("scalemax", "", [Message("user", "hi")], [])

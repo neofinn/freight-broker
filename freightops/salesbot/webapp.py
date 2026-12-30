@@ -30,6 +30,7 @@ from .apps.pwa import SERVICE_WORKER, head_tags, manifest
 from .commands import run_command
 from .connections import PROVIDER_LABELS
 from .freight import desk, sources
+from .kokal import NAMES as KOKAL, PUBLIC, Kokal
 from .llm import Message
 from .llm.hunter import hunt, load_hunt
 from .media.video import from_dict as video_from_dict
@@ -105,8 +106,9 @@ class LessonIn(BaseModel):
     lesson: str
 
 
-def create_app(team: Team) -> FastAPI:
+def create_app(team: Team, kokal: Kokal | None = None) -> FastAPI:
     token = team.settings.web_token
+    kokal = kokal or Kokal(team.settings, team.store)
 
     async def hunt_daily() -> None:
         """Refresh the free API hunter's picks once a day while the router is in use."""
@@ -128,8 +130,10 @@ def create_app(team: Team) -> FastAPI:
         await team.load_settings()
         await team.refresh_freight()
         task = asyncio.create_task(hunt_daily())
+        kokal.start()
         yield
         task.cancel()
+        await kokal.stop()
         await team.store.close()
 
     app = FastAPI(title="FreightOps", lifespan=lifespan, docs_url=None, redoc_url=None)
@@ -166,6 +170,21 @@ def create_app(team: Team) -> FastAPI:
         resp = RedirectResponse(next_path, status_code=303)
         resp.set_cookie(COOKIE, token, httponly=True, samesite="lax", max_age=60 * 60 * 24 * 30)
         return resp
+
+    # --- the built-in CRM and TMS ------------------------------------------------
+
+    async def manage(path: str, request: Request) -> Any:
+        name = request.url.path.split("/")[1]
+        if not kokal.enabled:
+            raise HTTPException(status_code=404, detail=f"The {name.upper()} is not installed here")
+        if not authorized(request) and not PUBLIC[name].fullmatch(path):
+            if request.method == "GET" and not path:
+                return HTMLResponse(login_page(next_path=f"/{name}/"))
+            raise HTTPException(status_code=401, detail="Not signed in")
+        return await kokal.serve(name, path, request)
+
+    for name in KOKAL:
+        app.add_api_route(f"/{name}/{{path:path}}", manage, methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"], response_model=None)
 
     # --- mobile apps: instant install (web app) and native projects ------------
 
@@ -304,6 +323,7 @@ def create_app(team: Team) -> FastAPI:
             "sms": bool(s.twilio_account_sid),
             "web_search": bool(s.brave_api_key),
             "openclaw": bool(s.openclaw_url and s.openclaw_token),
+            "manage": kokal.enabled,
         }
 
     # --- connections ----------------------------------------------------------

@@ -93,12 +93,26 @@
   .prov .dot.on { background: var(--ok); }
   .prov span.name { flex: 1; }
   .prov .result { font-size: 12px; color: var(--muted); max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .views { display: flex; gap: 4px; }
+  .views button { background: transparent; color: var(--muted); padding: 7px 12px; }
+  .views button.active { background: var(--chip); color: var(--text); }
+  .views[hidden], main[hidden], .app[hidden] { display: none; }
+  .app { display: block; width: 100%; height: calc(100vh - 58px); border: 0; background: #fff; }
+  body.managing { height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+  body.managing .app { flex: 1; min-height: 0; height: auto; }
+  body.managing .pills { visibility: hidden; }
+  @media (max-width: 600px) { .views { order: 2; flex-basis: 100%; } .views button { flex: 1; } body.managing .pills { display: none; } }
   .dlg-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--line); position: sticky; bottom: 0; background: var(--panel); }
 </style>
 </head>
 <body>
 <header>
   <h1>FreightOps</h1>
+  <nav class="views" id="views" aria-label="Sections" hidden>
+    <button data-view="sales" class="active">Sales</button>
+    <button data-view="crm" title="Customers, contacts, campaigns, inbox">CRM</button>
+    <button data-view="tms" title="Loads, carriers, rate confirmations, invoices">TMS</button>
+  </nav>
   <div class="pills" id="status"></div>
   <button class="ghost" id="openConn">Connections</button>
   <form method="post" action="/logout"><button class="ghost" title="Sign out">Sign out</button></form>
@@ -188,6 +202,8 @@
     </div>
   </section>
 </main>
+<iframe class="app" id="view-crm" title="CRM" hidden></iframe>
+<iframe class="app" id="view-tms" title="TMS" hidden></iframe>
 <dialog id="conn">
   <div class="dlg-head"><h2>Connections</h2><button class="ghost" id="closeConn">Close</button></div>
   <div class="dlg-body">
@@ -287,8 +303,24 @@ async function send(text) {
   }
 }
 
+// Sales is this page. The CRM and TMS open beside it, and stay open while you switch.
+function showView() {
+  const view = ["crm", "tms"].includes(location.hash.slice(1)) && !$("views").hidden ? location.hash.slice(1) : "sales";
+  document.querySelectorAll("#views button").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
+  document.querySelector("main").hidden = view !== "sales";
+  document.body.classList.toggle("managing", view !== "sales");
+  for (const name of ["crm", "tms"]) {
+    const frame = $(`view-${name}`);
+    frame.hidden = view !== name;
+    if (view === name && !frame.getAttribute("src")) frame.src = `/${name}/`;
+  }
+}
+document.querySelectorAll("#views button").forEach((b) => b.addEventListener("click", () => { location.hash = b.dataset.view; }));
+addEventListener("hashchange", showView);
+
 async function loadStatus() {
   const s = await api("/api/status");
+  if (s.manage && $("views").hidden) { $("views").hidden = false; showView(); }
   const pill = (label, on) => el("span", { className: `pill ${on ? "on" : "off"}`, textContent: label });
   $("status").replaceChildren(
     el("span", { className: "pill", textContent: `staff: ${s.default_model}` }),
@@ -648,7 +680,7 @@ $("saveConn").addEventListener("click", () => saveConnections({ ...edits }));
 (async () => {
   const params = new URLSearchParams(location.search);
   const connect = params.get("connect");
-  if (connect) history.replaceState(null, "", "/");
+  if (connect) history.replaceState(null, "", "/" + location.hash);
   const s = await api("/api/status").catch(() => null);
   if (connect === "openrouter-ok") { notice("Signed in with OpenRouter. The team can now use it.", "ok"); openConnections(); }
   else if (connect === "openrouter-failed") { notice("OpenRouter sign-in didn't complete. Please try again.", "bad"); openConnections(); }

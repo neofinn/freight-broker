@@ -130,6 +130,10 @@ CREATE TABLE IF NOT EXISTS freight_lessons (
     lesson TEXT NOT NULL,
     created_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS crm_sent (
+    lead_id INTEGER PRIMARY KEY,
+    sent TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS opt_outs (
     value TEXT PRIMARY KEY,
     reason TEXT NOT NULL DEFAULT '',

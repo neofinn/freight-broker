@@ -503,7 +503,9 @@ class Team:
             if all(t.name != "code_reference" for t in tools):
                 tools.append(CATALOG["code_reference"])
         prompt += freight.lessons_for(spec, [x["lesson"] for x in await desk.lessons(self.store)])
-        working = AgentSpec(spec.name, spec.role, prompt, spec.model, spec.tools)
+        # A bot hired before the owner connected an AI, or whose key was removed, uses the staff's model.
+        connected = spec.model.partition(":")[0].strip().lower() in self.gateway.available()
+        working = AgentSpec(spec.name, spec.role, prompt, spec.model if connected else self.settings.default_model, spec.tools)
         agent = Agent(working, tools, self.gateway, self.settings, self.store)
         task_id = await self.store.log_task(bot_name, task)
         try:

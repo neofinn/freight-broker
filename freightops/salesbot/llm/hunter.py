@@ -142,7 +142,7 @@ async def hunt(settings: Settings, gateway: LLMGateway) -> dict[str, Any]:
     own: list[dict[str, Any]] = []
     if cli_available():
         own.append({"model": "claude_code", "source": "your Claude account (Claude Code)", "free": False})
-    for p in ("anthropic", "openai", "xai"):
+    for p in ("scalemax", "anthropic", "openai", "xai"):
         if getattr(settings, f"{p}_api_key", ""):
             own.append({"model": p, "source": f"your {p} API key (paid)", "free": False})
 

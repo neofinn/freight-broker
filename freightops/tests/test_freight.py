@@ -234,3 +234,10 @@ def test_web(tmp_path):
         assert "# Calling" in client.get("/api/freight/playbook/calling").json()["text"]
         assert client.get("/api/freight/playbook/secrets").status_code == 404
         assert json.loads(client.get("/api/connections").text)["fields"]
+
+
+async def test_bots_without_a_connected_model_use_the_staff_model(team, fake):
+    await team.start_freight()
+    await team.store.set_agent_model("freight_coach", "openai:gpt-5")  # no OpenAI key here
+    fake.script("Sales Coach", ("Ready.", []))
+    assert await team.delegate("freight_coach", "say ready") == "Ready."
