@@ -1,0 +1,226 @@
+"""`broker`: the owner's side of the desk."""
+
+import argparse
+import asyncio
+import json
+import os
+import sys
+from pathlib import Path
+
+from . import demo
+from .money import OfficeError
+from .office import Office
+from .store import FIRM_TEMPLATE, Store, load_firm
+
+
+def clean(text) -> str:
+    """Outsiders' words end up in summaries, so drop control characters that could disguise them on screen."""
+    return "".join(ch for ch in str(text) if ch == "\n" or ch.isprintable())
+
+
+def out(text="") -> None:
+    print(clean(text), flush=True)
+
+
+def parser() -> argparse.ArgumentParser:
+    root = argparse.ArgumentParser(prog="broker", description="Run the brokerage: give the team work, and approve what it prepares.")
+    root.add_argument("--data", type=Path, default=Path(os.environ.get("BROKER_DATA", "data")),
+                      help="folder with the firm's records (default: ./data)")
+    commands = root.add_subparsers(dest="command", required=True, metavar="command")
+
+    def add(name, help_text, *arguments):
+        command = commands.add_parser(name, help=help_text)
+        for flags, options in arguments:
+            command.add_argument(*flags, **options)
+
+    def arg(*flags, **options):
+        return flags, options
+
+    load, ident = arg("load", type=int), arg("id", type=int)
+    note, file = arg("--note", default=""), arg("file", type=Path)
+    paid = (load, arg("amount"), arg("--on", required=True, metavar="YYYY-MM-DD"), arg("--ref", required=True))
+
+    add("demo", "walk one load through the office, with no AI and no setup")
+    add("init", "create the records folder and firm.json")
+    add("setup-team", "create or update the AI team in your Claude account")
+    add("work", "give the team a job", arg("message", help="what you need, or - to read it from standard input"),
+        arg("--session", help="continue an earlier session"),
+        arg("--budget", type=int, default=10, help="most to spend on a new session, in US dollars (default 10)"))
+    add("board", "what needs attention today")
+    add("loads", "list loads", arg("--status"))
+    add("load", "show everything on one load", load)
+    add("approvals", "show what is waiting for you")
+    add("approve", "approve a request", ident, note)
+    add("reject", "turn down a request", ident, note)
+    add("accepted", "record that the customer accepted the quote", load, arg("--note", required=True))
+    add("fell-off", "the carrier backed out before pickup", load, arg("--note", required=True))
+    add("cancel", "cancel a load that has no carrier", load, arg("--note", required=True))
+    add("customer-paid", "record money received from the customer", *paid)
+    add("carrier-paid", "record money sent to the carrier", *paid)
+    add("resolve", "close an issue", ident, arg("--note", required=True))
+    add("outbox", "show approved emails to send")
+    add("sent", "mark an email as sent", ident)
+    add("record", "print a load's transaction record", load)
+    add("customer", "add or update a customer from a JSON file", file)
+    add("carrier", "add or update a carrier you have verified, from a JSON file", file)
+    return root
+
+
+def show_approval(office: Office, approval_id: int) -> dict:
+    row = office.review(approval_id)
+    out(f"#{row['id']} {row['kind']}: {row['summary']}")
+    for problem in row["blocks"]:
+        out(f"   BLOCKED: {problem}")
+    for warning in row["warnings"]:
+        out(f"   WARNING: {warning}")
+    return row
+
+
+def read_json(path: Path) -> dict:
+    try:
+        return json.loads(path.read_text())
+    except OSError as error:
+        raise OfficeError(f"Cannot read {path}: {error.strerror}") from None
+    except json.JSONDecodeError as error:
+        raise OfficeError(f"{path} is not valid JSON: {error}") from None
+
+
+def approve(office: Office, args) -> None:
+    row = show_approval(office, args.id)
+    if row["status"] != "pending":
+        raise OfficeError(f"Approval {args.id} was already {row['status']}")
+    if row["blocks"]:
+        raise OfficeError("This cannot be approved until the blocks are fixed")
+    if input("Type yes to approve: ").strip().lower() != "yes":
+        out("Nothing was approved.")
+        return
+    office.decide(args.id, True, args.note, seen=row["summary"])
+    out("Approved.")
+    if row["kind"] in ("quote", "tender", "invoice", "message"):
+        out("The email is written. See `broker outbox` to send it.")
+    if row["kind"] == "carrier_payment":
+        out("Send the money from your bank, then record it with `broker carrier-paid`.")
+
+
+def talk(office: Office, args) -> None:
+    from anthropic import AnthropicError, AsyncAnthropic
+
+    from . import team
+    from .tools import build_tools
+
+    tools = build_tools(office)
+    path = args.data / "team.json"
+
+    async def go():
+        async with AsyncAnthropic(max_retries=5) as client:
+            if args.command == "setup-team":
+                await team.set_up(client, tools, path)
+                out("The team is ready. Try: broker work \"What needs my attention today?\"")
+                return
+            if not path.exists():
+                raise OfficeError("There is no team yet. Run `broker setup-team` first")
+            message = sys.stdin.read() if args.message == "-" else args.message
+            if not message.strip():
+                raise OfficeError("The message is empty")
+            if args.budget < 1:
+                raise OfficeError("The budget must be at least 1 dollar")
+            session = await team.work(client, tools, read_json(path), message, args.budget, args.session, out)
+            waiting = len(office.approvals())
+            out(f"\n{waiting} request(s) waiting for you: broker approvals")
+            out(f"To continue this conversation: broker work --session {session} \"...\"")
+
+    try:
+        asyncio.run(go())
+    except (AnthropicError, TypeError) as error:
+        # The SDK raises TypeError when it finds no credentials at all.
+        if isinstance(error, TypeError) and "authentication" not in str(error):
+            raise
+        raise OfficeError(f"Claude could not be reached: {error}") from None
+
+
+def dispatch(args) -> None:
+    if args.command == "demo":
+        demo.run(out)
+        return
+    settings = args.data / "firm.json"
+    if args.command == "init":
+        args.data.mkdir(parents=True, exist_ok=True)
+        if settings.exists():
+            raise OfficeError(f"{settings} already exists")
+        settings.write_text(json.dumps(FIRM_TEMPLATE, indent=2) + "\n")
+        out(f"Created {settings}. Fill it in truthfully: the office blocks loads the firm is not licensed for.")
+        return
+    firm = load_firm(settings)
+    office = Office(Store(args.data / "office.db"), firm)
+    match args.command:
+        case "setup-team" | "work":
+            talk(office, args)
+        case "board":
+            board = office.board()
+            for item in board["needs_attention"]:
+                out(f"Load {item['load_id']}: {item['problem']}")
+            for item in board["open_issues"]:
+                out(f"Load {item['load_id']}: issue #{item['id']}, {item['kind']}: {item['note']}")
+            for item in board["carrier_insurance_expiring"]:
+                out(f"{item['name']}: insurance expires {item['insurance_expires']}")
+            out(f"{len(board['waiting_for_approval'])} request(s) waiting for you, {len(office.outbox())} email(s) to send")
+        case "loads":
+            for row in office.list_loads(args.status):
+                out(f"{row['id']:>5}  {row['status']:<11} {row['pickup_date']}  {row['origin_city']}, {row['origin_region']} "
+                    f"to {row['dest_city']}, {row['dest_region']}  {row['customer']} {row['customer_ref']}")
+        case "load":
+            out(json.dumps(office.load_file(args.load), indent=2, ensure_ascii=False))
+        case "approvals":
+            rows = office.approvals()
+            for row in rows:
+                show_approval(office, row["id"])
+            if not rows:
+                out("Nothing is waiting for you.")
+        case "approve":
+            approve(office, args)
+        case "reject":
+            office.decide(args.id, False, args.note)
+            out("Rejected.")
+        case "accepted":
+            office.customer_accepted(args.load, args.note)
+            out(f"Load {args.load} is booked.")
+        case "fell-off":
+            office.carrier_fell_off(args.load, args.note)
+            out(f"Load {args.load} needs a new carrier.")
+        case "cancel":
+            office.cancel(args.load, args.note)
+            out(f"Load {args.load} is cancelled.")
+        case "customer-paid" | "carrier-paid":
+            office.record_payment(args.load, args.command.removesuffix("-paid"), args.amount, args.on, args.ref)
+            out(f"Recorded. Load {args.load} is {office.load(args.load)['status']}.")
+        case "resolve":
+            office.resolve_issue(args.id, args.note)
+            out("Closed.")
+        case "outbox":
+            rows = office.outbox()
+            for row in rows:
+                out(f"#{row['id']} To: {row['recipient']}\nSubject: {row['subject']}\n\n{row['body']}\n{'-' * 72}")
+            if not rows:
+                out("Nothing to send.")
+        case "sent":
+            office.mark_sent(args.id)
+            out("Marked as sent.")
+        case "record":
+            out(office.transaction_record(args.load))
+        case "customer":
+            out(f"Saved as customer {office.save_customer(read_json(args.file))}.")
+        case "carrier":
+            out(f"Saved as carrier {office.save_carrier(read_json(args.file))}.")
+
+
+def main() -> None:
+    try:
+        dispatch(parser().parse_args())
+    except OfficeError as error:
+        sys.exit(f"broker: {clean(error)}")
+    except (KeyboardInterrupt, EOFError):
+        sys.exit("\nStopped.")
+
+
+if __name__ == "__main__":
+    main()

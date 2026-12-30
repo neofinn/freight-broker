@@ -1,0 +1,23 @@
+{
+  "name": "Northline Haulage Ltd",
+  "address": "22 Example Ave, London, ON",
+  "email": "dispatch@northline.example",
+  "country": "CA",
+  "usdot": "0000001",
+  "mc": "000001",
+  "nsc": "ON-000001",
+  "us_authority": true,
+  "ca_authority": true,
+  "authority_since": "2015-05-01",
+  "safety_rating": "satisfactory",
+  "auto_liability": 2000000,
+  "cargo_insurance": 250000,
+  "insurance_currency": "USD",
+  "insurance_expires": "2027-12-31",
+  "hazmat_authorized": false,
+  "equipment": ["dry_van", "reefer"],
+  "agreement_signed_on": "2026-12-01",
+  "callback_verified_on": "2026-12-28",
+  "verified_on": "2026-12-28",
+  "do_not_use": false
+}
