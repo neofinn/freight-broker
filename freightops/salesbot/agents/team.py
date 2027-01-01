@@ -321,10 +321,12 @@ class Team:
                 ),
                 Tool(
                     "list_pending_actions",
-                    "List emails/texts waiting for the owner's approval.",
+                    "List emails, texts and changes in connected apps that wait for the owner's approval.",
                     schema({}),
                     self._tool_pending,
                 ),
+                CATALOG["apps_find"],
+                CATALOG["apps_use"],
                 *([CATALOG["openclaw_browse"]] if self.settings.openclaw_url and self.settings.openclaw_token else []),
             ],
         )

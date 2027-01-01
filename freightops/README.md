@@ -52,10 +52,32 @@ Rules built in: anyone who opts out is blocked for every bot; Canadian companies
 consent; three days between emails to one company; 50 freight emails a day unless you change it. Replies are not read
 automatically, so press **Do not contact** when someone asks to stop.
 
+## Apps, APIs and MCP servers
+
+**Settings** has one search bar for everything that can be added, and shows only what is connected. It searches what is
+built in (Quo, ImportYeti, OpenClaw, Brave, AI services), companies' own MCP servers, the public
+[MCP registry](https://registry.modelcontextprotocol.io) and the [APIs.guru](https://apis.guru) directory of web APIs. You
+can also paste the https address of an MCP server or of an OpenAPI document in JSON.
+
+Connect signs you in on the app's own page or asks for its key. Then ask the Manager, e.g. "look in Notion for our lane
+rates". Reading answers at once. Anything that could change something waits in Approvals. Anyone can publish in the MCP
+registry, so connect only what you trust; keys go only to the app they belong to.
+
+## Quo (calls and texts)
+
+Search Quo in Settings and paste the key from Quo's workspace settings, API. Then:
+
+- Texts go out from your Quo number, through Approvals. US texts also need carrier registration in Quo.
+- Calls you make or get in Quo, texts, voicemails and Quo's call summaries are logged on the prospect with that phone
+  number. Nobody else's are kept. An unanswered call sets the next follow-up; after a real talk, press how it went.
+- Someone who texts STOP is never contacted again, by email either.
+
+This needs the server's public https address, which the installer sets.
+
 ## OpenClaw
 
 The bots give OpenClaw one browsing task at a time and wait for its report. It only reads and reports; emails still go
-through Approvals. OpenClaw thinks with its own AI model, so it needs a key of its own. **Settings, OpenClaw, Test** asks it
+through Approvals. OpenClaw thinks with its own AI model, so it needs a key of its own. **Test** under OpenClaw in Settings asks it
 for a reply and says what is wrong. To let it use the ScaleMax key saved in FreightOps, run on the server:
 
     bash /opt/freightops/freightops/deploy/openclaw.sh --scalemax

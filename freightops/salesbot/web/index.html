@@ -87,6 +87,8 @@
   .field label { font-size: 14px; }
   .field .src { font-size: 11px; color: var(--muted); min-width: 58px; text-align: right; }
   .field input[type=checkbox] { flex: none; width: 20px; height: 20px; justify-self: start; }
+  .field input { min-width: 0; }
+  #connectedApps:not(:empty) { margin-bottom: 10px; }
   @media (max-width: 600px) { .field { grid-template-columns: 1fr auto; } .field label { grid-column: 1 / -1; } }
   .prov { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
   .prov .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--line); flex: none; }
@@ -102,6 +104,13 @@
   body.managing .app { flex: 1; min-height: 0; height: auto; }
   body.managing .pills { visibility: hidden; }
   @media (max-width: 600px) { .views { order: 2; flex-basis: 100%; } .views button { flex: 1; } body.managing .pills { display: none; } }
+  #appSearch { width: 100%; }
+  .found { display: flex; gap: 10px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; flex-wrap: wrap; }
+  .found > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .found form { flex-basis: 100%; display: grid; gap: 8px; }
+  .found form label { display: grid; gap: 3px; font-size: 13px; color: var(--muted); }
+  .svc { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; }
+  .svc h4 { margin: 0 0 8px; font-size: 14px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .dlg-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--line); position: sticky; bottom: 0; background: var(--panel); }
 </style>
 </head>
@@ -114,6 +123,7 @@
     <button data-view="tms" title="Loads, carriers, rate confirmations, invoices">TMS</button>
   </nav>
   <div class="pills" id="status"></div>
+  <button class="ghost" id="openApps">Search apps &amp; APIs</button>
   <button class="ghost" id="openConn">Settings</button>
   <form method="post" action="/logout"><button class="ghost" title="Sign out">Sign out</button></form>
 </header>
@@ -211,33 +221,16 @@
     <div id="connNotice"></div>
     <p id="sharedNote" style="color: var(--muted); font-size: 13px; margin: 0 0 8px" hidden>One Settings for Sales, CRM and TMS: the AI, email and company details you save here work in all three.</p>
     <div id="updates"></div>
-    <h3>Sign in to an AI</h3>
-    <div class="signin">
-      <p><strong>Sign in with OpenRouter</strong>: one login gives the team Claude, GPT, Grok, Gemini and more. No key to copy.</p>
-      <a href="/connect/openrouter"><button type="button">Sign in with OpenRouter</button></a>
-    </div>
-    <h3 id="set-ai">AI providers</h3>
+    <h3 id="set-apps">Add an app, API or MCP server</h3>
+    <input id="appSearch" type="search" autocomplete="off" aria-label="Search apps, APIs and MCP servers" placeholder="Search: Quo, Notion, Gmail, QuickBooks, a web address…">
+    <div id="appResults" aria-live="polite"></div>
+    <h3>Connected</h3>
+    <div id="connected"></div>
+    <h3 id="set-ai">AI</h3>
+    <div id="fields-model"></div>
     <div id="provList"></div>
-    <h3>Or paste API keys</h3>
-    <div id="fields-ai"></div>
-    <h3>API router &amp; free API hunter</h3>
-    <p style="color: var(--muted); font-size: 13px; margin: 0 0 8px">Set the staff model to <code>router</code> to try free models first and fall back automatically when one is rate-limited or down. The hunter finds free models (OpenRouter, Gemini, Groq, Ollama) plus your own accounts, checks each one can call tools, and builds the chain.</p>
-    <div id="fields-router"></div>
-    <div id="routerBox"></div>
     <h3 id="set-email">Email</h3>
     <div id="fields-email"></div>
-    <h3>Text messages (Twilio)</h3>
-    <div id="fields-sms"></div>
-    <h3>US import records (ImportYeti)</h3>
-    <p style="color: var(--muted); font-size: 13px; margin: 0 0 8px">Finds US companies that import by ocean container. 1 credit per 10 companies read.</p>
-    <div id="fields-importyeti"></div>
-    <h3>Web search (Brave)</h3>
-    <div id="fields-search"></div>
-    <h3>OpenClaw browser agent</h3>
-    <p style="color: var(--muted); font-size: 13px; margin: 0 0 8px">Lets the Manager and bots with <code>openclaw_browse</code> hand research to your own OpenClaw (formerly Clawdbot). Enable its OpenAI-compatible HTTP endpoint and keep the Gateway on localhost or a private network.</p>
-    <div id="fields-openclaw"></div>
-    <div class="prov"><span class="name">OpenClaw (save first)</span><span class="result" id="clawResult"></span><button type="button" class="ghost" id="clawTest">Test</button></div>
-    <div id="clawProblem"></div>
     <h3 id="set-company">Freight brokerage</h3>
     <p style="color: var(--muted); font-size: 13px; margin: 0 0 8px">Your company, on freight emails, CRM campaigns, rate confirmations and invoices. No freight email goes out until the first four are filled in.</p>
     <div id="fields-freight"></div>
@@ -346,7 +339,7 @@ async function loadStatus() {
     el("span", { className: "pill", textContent: `staff: ${s.default_model}` }),
     ...(s.providers.length ? s.providers.map((p) => pill(p, true))
       : [el("span", { className: "pill", style: "color: var(--bad)", textContent: "no AI connected" })]),
-    pill("email", s.email), pill("sms", s.sms), pill("web search", s.web_search), pill("openclaw", s.openclaw),
+    pill("email", s.email), ...[["quo", s.quo], ["web search", s.web_search], ["openclaw", s.openclaw]].filter(([, on]) => on).map(([label]) => pill(label, true)), ...s.apps.map((a) => pill(a, true)),
     el("span", { className: "pill", textContent: s.require_approval ? "approval required" : "auto-send" }),
   );
 }
@@ -403,11 +396,11 @@ async function loadPending() {
     refresh();
   } });
   $("pendingList").replaceChildren(...(freight.length > 1 ? [el("div", { style: "margin-bottom:10px" }, sendAll)] : []), ...(items.length ? items.map((a) => el("div", { className: "card" },
-    el("h3", { textContent: `#${a.id} ${a.kind} to ${a.payload.to}` }),
+    el("h3", { textContent: a.kind === "app" ? `#${a.id} change in ${a.payload.to}` : `#${a.id} ${a.kind} to ${a.payload.to}` }),
     el("div", { className: "meta", textContent: `requested by ${a.requested_by}${a.payload.subject ? " · " + a.payload.subject : ""}` }),
     el("div", { className: "body", textContent: a.payload.body }),
     el("div", { className: "row" },
-      el("button", { textContent: "Approve & send", onclick: act(a.id, "approve") }),
+      el("button", { textContent: a.kind === "app" ? "Approve" : "Approve & send", onclick: act(a.id, "approve") }),
       el("button", { className: "ghost", textContent: "Reject", onclick: act(a.id, "reject") })),
   )) : [el("div", { className: "meta", textContent: "Nothing waiting for approval." })]));
 }
@@ -624,6 +617,8 @@ function fieldRow(f) {
       oninput: () => (edits[f.key] = input.value),
     });
   }
+  input.dataset.key = f.key;
+  input.setAttribute("aria-label", f.label);
   const side = f.kind === "secret" && f.source === "saved"
     ? el("button", { type: "button", className: "danger", textContent: "Remove", title: "Delete the saved key",
         onclick: () => saveConnections({ [f.key]: null }) })
@@ -631,33 +626,154 @@ function fieldRow(f) {
   return el("div", { className: "field" }, el("label", { textContent: f.label }), input, side);
 }
 
-function renderConnections(data) {
-  for (const g of ["ai", "router", "email", "sms", "importyeti", "search", "openclaw", "freight", "behaviour"]) {
-    $(`fields-${g}`).replaceChildren(...data.fields.filter((f) => f.group === g).map(fieldRow));
-  }
-  $("provList").replaceChildren(...data.providers.map((p) => {
-    const result = el("span", { className: "result" });
-    return el("div", { className: "prov" },
-      el("span", { className: `dot ${p.connected ? "on" : ""}` }),
-      el("span", { className: "name", textContent: p.label + (data.default_model.split(":")[0] === p.name ? " · used by staff" : "") }),
-      result,
-      el("button", { type: "button", className: "ghost", textContent: "Test", disabled: !p.connected, onclick: async (e) => {
-        e.target.disabled = true; result.textContent = "testing…";
-        const r = await api("/api/connections/test", { method: "POST", body: { provider: p.name } }).catch((err) => ({ ok: false, error: err.message }));
-        result.textContent = r.ok ? `✓ replied "${r.reply}"` : `✗ ${r.error}`;
-        result.title = result.textContent;
-        e.target.disabled = false;
-      } }));
-  }));
+// What FreightOps has built in. Only what is set up shows; the search bar finds the rest.
+const SERVICES = [
+  { id: "quo", title: "Quo", keys: ["quo_api_key", "quo_number"], words: "openphone phone calls sms text messages texting", test: true,
+    about: "Business phone: texts from your number, and calls and texts with your prospects logged here",
+    help: "In Quo, open workspace settings, API, and generate a key. Texts to the US also need carrier registration in Quo." },
+  { id: "importyeti", title: "ImportYeti", keys: ["importyeti_api_key", "importyeti_daily_credits"], words: "us import records bill of lading customs containers fcl",
+    about: "US companies that import by ocean container. 1 credit per 10 companies read" },
+  { id: "openclaw", title: "OpenClaw", keys: ["openclaw_token", "openclaw_url", "openclaw_agent"], words: "browser agent clawdbot web research", test: true,
+    about: "Your own browser agent, for research on the live web",
+    help: "Turn on its OpenAI-compatible HTTP endpoint, and keep the Gateway on localhost or a private network." },
+  { id: "brave", title: "Brave Search", keys: ["brave_api_key"], words: "web search google internet", about: "Web search for your bots" },
+  { id: "github", title: "GitHub", keys: ["github_token"], words: "git code repositories", about: "A token raises the Git Hunter's search limit" },
+  { id: "scalemax", title: "ScaleMax", keys: ["scalemax_api_key"], words: "ai model", about: "AI for your bots", test: true },
+  { id: "openrouter", title: "OpenRouter", keys: ["openrouter_api_key"], words: "ai model claude gpt grok gemini", about: "One sign-in for Claude, GPT, Grok, Gemini and more", test: true, signin: "/connect/openrouter" },
+  { id: "anthropic", title: "Anthropic (Claude)", keys: ["anthropic_api_key"], words: "ai model", about: "AI for your bots", test: true },
+  { id: "openai", title: "OpenAI", keys: ["openai_api_key"], words: "ai model gpt chatgpt", about: "AI for your bots", test: true },
+  { id: "xai", title: "xAI (Grok)", keys: ["xai_api_key"], words: "ai model", about: "AI for your bots", test: true },
+  { id: "gemini", title: "Google Gemini", keys: ["gemini_api_key"], words: "ai model free", about: "AI for your bots, with a free tier", test: true },
+  { id: "groq", title: "Groq", keys: ["groq_api_key"], words: "ai model free", about: "Fast AI models, with a free tier", test: true },
+  { id: "ollama", title: "Ollama", keys: ["ollama_url"], words: "ai model local qwen free", about: "AI models on your own computer or server", test: true },
+  { id: "router", title: "Free AI router", keys: ["router_models", "router_prefer"], words: "ai model api router free hunter fallback", router: true,
+    about: "Tries free AI models first and moves on when one is busy. Set the staff model to router to use it" },
+];
+const opened = new Set();
+let settingsData = null;
+
+function testRow(provider, label = "", ready = true) {
+  const result = el("div", { className: "meta", style: "flex-basis:100%;overflow-wrap:anywhere" });
+  const button = el("button", { type: "button", className: "ghost", textContent: "Test", disabled: !ready, title: ready ? "" : "Save first", onclick: async () => {
+    button.disabled = true; result.textContent = provider === "openclaw" ? "testing, up to two minutes…" : "testing…";
+    const r = await api("/api/connections/test", { method: "POST", body: { provider } }).catch((err) => ({ ok: false, error: err.message }));
+    result.textContent = r.ok ? `✓ ${r.reply}` : `✗ ${r.error}`;
+    button.disabled = false;
+  } });
+  return el("div", { className: "prov", style: "flex-wrap:wrap;border:0" }, el("span", { className: "name", textContent: label }), button, result);
 }
 
-$("clawTest").addEventListener("click", async () => {
-  $("clawTest").disabled = true; $("clawResult").textContent = "testing, up to two minutes…";
-  const r = await api("/api/connections/test", { method: "POST", body: { provider: "openclaw" } }).catch((err) => ({ ok: false, error: err.message }));
-  $("clawResult").textContent = r.ok ? `✓ replied "${r.reply}"` : "";
-  $("clawProblem").replaceChildren(r.ok ? "" : el("div", { className: "notice bad", textContent: r.error }));
-  $("clawTest").disabled = false;
-});
+function renderConnections(data) {
+  settingsData = data;
+  const field = Object.fromEntries(data.fields.map((f) => [f.key, f]));
+  const on = (s) => { const f = field[s.keys[0]]; return f.kind === "secret" ? f.set : !!f.value; };
+  for (const g of ["email", "freight", "behaviour"]) {
+    $(`fields-${g}`).replaceChildren(...data.fields.filter((f) => f.group === g).map(fieldRow));
+  }
+  $("fields-model").replaceChildren(fieldRow(field.default_model));
+  const shown = SERVICES.filter((s) => on(s) || opened.has(s.id) || (s.router && data.default_model.startsWith("router")));
+  $("connected").replaceChildren(el("div", { id: "connectedApps" }), ...shown.map((s) => el("div", { className: "svc", id: `svc-${s.id}` },
+    el("h4", {}, s.title, el("span", { className: `pill ${on(s) ? "on" : ""}`, textContent: on(s) ? "connected" : "not set up yet" })),
+    s.help && !on(s) ? el("div", { className: "meta", style: "margin-bottom:8px", textContent: s.help }) : null,
+    s.signin && !on(s) ? el("a", { href: s.signin }, el("button", { type: "button", textContent: `Sign in with ${s.title}`, style: "margin-bottom:8px" })) : null,
+    ...s.keys.map((k) => fieldRow(field[k])),
+    s.test ? testRow(s.id, "", on(s)) : null,
+    s.router ? el("div", { id: "routerBox" }) : null)),
+    ...(shown.length ? [] : [el("div", { className: "meta", id: "nothing", textContent: "Nothing yet. Search above to add something." })]));
+  if ($("routerBox")) api("/api/router").then(renderRouter).catch(() => {});
+  // Signed in on the server itself, so there is no key to show above.
+  const own = data.providers.filter((p) => p.connected && p.name !== "router" && !SERVICES.some((s) => s.id === p.name));
+  $("provList").replaceChildren(...own.map((p) => testRow(p.name, p.label)),
+    ...(data.providers.some((p) => p.connected) ? [] : [el("div", { className: "notice" }, "No AI is connected, so the bots cannot work yet. ",
+      el("button", { type: "button", className: "ghost", textContent: "Show AI services", onclick: () => findApps("ai model", true) }))]));
+  renderApps();
+}
+
+async function renderApps(data = null) {
+  data = data || await api("/api/connected").catch((e) => { notice(e.message, "bad"); return { apps: [] }; });
+  $("connectedApps").replaceChildren(...data.apps.map((a) => el("div", { className: "found" },
+    el("div", {}, el("strong", { textContent: a.title }), el("div", { className: "meta", textContent: `${a.host} · ${a.tools} tools` })),
+    el("button", { type: "button", className: "danger", textContent: "Remove", onclick: async () => {
+      if (!confirm(`Remove ${a.title}? Its key or sign-in is deleted here.`)) return;
+      renderApps(await api(`/api/connected/${encodeURIComponent(a.id)}`, { method: "DELETE" })); loadStatus();
+    } }))));
+  if ($("nothing")) $("nothing").hidden = !!data.apps.length;
+}
+
+// One search bar: what is built in, companies' own MCP servers, the public MCP registry, and a directory of web APIs.
+const KINDS = { official: "Official MCP", mcp: "MCP", api: "API", url: "Web address" };
+function builtInRow(s) {
+  return el("div", { className: "found" }, el("div", {}, el("strong", { textContent: s.title }), " ", el("span", { className: "pill on", textContent: "Built in" }),
+    el("div", { className: "meta", textContent: s.about })),
+    el("button", { type: "button", textContent: "Set up", onclick: () => {
+      opened.add(s.id);
+      if (!$(`svc-${s.id}`)) { const kept = { ...edits }; renderConnections(settingsData); restoreEdits(kept); }
+      $(`svc-${s.id}`).scrollIntoView({ block: "center" });
+      $(`svc-${s.id}`).querySelector("input")?.focus({ preventScroll: true });
+    } }));
+}
+// Showing another service redraws the page: put back what was typed and not saved.
+function restoreEdits(kept) {
+  for (const [key, value] of Object.entries(kept)) {
+    const input = document.querySelector(`#conn [data-key="${key}"]`);
+    if (!input) continue;
+    if (input.type === "checkbox") input.checked = value; else input.value = value;
+  }
+}
+
+function appRow(r) {
+  const row = el("div", { className: "found" });
+  const button = el("button", { type: "button", textContent: "Connect" });
+  const problem = el("div", { style: "flex-basis:100%;color:var(--bad);font-size:13px" });
+  const connect = async (values = {}) => {
+    button.disabled = true; button.textContent = "Connecting…"; problem.textContent = "";
+    try {
+      const got = await api("/api/connected", { method: "POST", body: { kind: r.kind, ref: r.ref, values } });
+      if (got.authorize) { location.href = got.authorize; return; }
+      if (got.needs) { ask(got); button.hidden = true; }
+      else { row.querySelector("form")?.remove(); notice(`${got.connected} is connected, with ${got.tools} tools. Ask the Manager to use it.`, "ok"); button.hidden = false; renderApps(); loadStatus(); $("connNotice").scrollIntoView(); }
+    } catch (e) { problem.textContent = e.message; }
+    button.disabled = false; button.textContent = "Connect";
+  };
+  const ask = ({ needs, note }) => {
+    row.querySelector("form")?.remove();
+    const inputs = needs.map((n) => el("input", { name: n.name, type: ["client_id", "address"].includes(n.name) ? "text" : "password", autocomplete: "off", required: !n.optional }));
+    row.insertBefore(el("form", { onsubmit: (e) => { e.preventDefault(); connect(Object.fromEntries(inputs.map((i) => [i.name, i.value]))); } },
+      ...needs.map((n, i) => el("label", {}, n.label, inputs[i])),
+      el("div", { className: "meta", textContent: note || "" }), el("button", { textContent: "Connect", style: "justify-self:start" })), problem);
+    inputs[0].focus();
+  };
+  button.onclick = () => connect();
+  row.append(el("div", {}, el("strong", { textContent: r.title }), " ", el("span", { className: "pill", textContent: KINDS[r.kind] }),
+    el("div", { className: "meta", textContent: r.about }),
+    el("div", { className: "meta", textContent: [r.by && `by ${r.by}`, r.host].filter(Boolean).join(" · ") })), button, problem);
+  return row;
+}
+
+let appTimer, appAsk = 0;
+function findApps(text = null, builtInOnly = false) {
+  if (text !== null) $("appSearch").value = text;
+  const q = $("appSearch").value.trim(), words = q.toLowerCase().split(/\s+/).filter(Boolean), mine = ++appAsk;
+  clearTimeout(appTimer);
+  if (!q) { $("appResults").replaceChildren(); return; }
+  const own = SERVICES.filter((s) => words.every((w) => `${s.title} ${s.words} ${s.about}`.toLowerCase().includes(w))).map(builtInRow);
+  const waiting = el("div", { className: "meta", style: "padding:8px 0", textContent: "Searching…" });
+  $("appResults").replaceChildren(...own, waiting);
+  if (q.length < 2 || builtInOnly) { waiting.remove(); return; }
+  appTimer = setTimeout(async () => {
+    const got = await api(`/api/connected/search?q=${encodeURIComponent(q)}`).catch((e) => ({ results: [], problems: [e.message] }));
+    if (mine !== appAsk) return;
+    const open = got.results.some((r) => r.kind === "mcp");
+    waiting.replaceWith(...got.results.map(appRow),
+      el("div", { className: "meta", style: "padding:8px 0", textContent: [
+        ...got.problems,
+        open ? "Those marked MCP are published by whoever is named, not checked by FreightOps. Connect only the ones you trust." : "",
+        own.length || got.results.length ? "" : "Nothing found. Zapier connects thousands of other apps: search Zapier, or paste an MCP server's web address.",
+      ].filter(Boolean).join(" ") }));
+  }, 350);
+}
+$("appSearch").addEventListener("input", () => findApps());
+$("appSearch").addEventListener("keydown", (e) => { if (e.key === "Enter") e.preventDefault(); });
 
 function renderRouter(r) {
   const h = r.hunt || {};
@@ -674,7 +790,7 @@ function renderRouter(r) {
     try { renderRouter(await api("/api/router/hunt", { method: "POST" })); }
     catch (e) { notice(e.message, "bad"); btn.disabled = false; btn.textContent = "Hunt free APIs now"; }
   };
-  $("routerBox").replaceChildren(
+  $("routerBox")?.replaceChildren(
     el("div", { style: "font-size:13px;color:var(--muted);margin:6px 0" , textContent: r.explicit ? "Using your own chain (API router chain field)." :
       h.hunted_at ? `Chain from the free API hunter, ${h.hunted_at} (${h.prefer} first). It refreshes daily while the router is in use.` : "No hunt yet." }),
     ...(rows.length ? rows : [el("div", { style: "font-size:13px", textContent: "No working models yet: add a free key (Gemini, Groq or OpenRouter) or sign in to Claude Code, then hunt." })]),
@@ -722,21 +838,23 @@ async function openConnections(section = "") {
   loadUpdates();
   Object.keys(edits).forEach((k) => delete edits[k]);
   renderConnections(await api("/api/connections"));
-  api("/api/router").then(renderRouter).catch(() => {});
   if (!$("conn").open) $("conn").showModal();
   $(`set-${section}`)?.scrollIntoView();
 }
 
 async function saveConnections(values) {
   try {
-    renderConnections(await api("/api/connections", { method: "PUT", body: values }));
+    const data = await api("/api/connections", { method: "PUT", body: values });
     Object.keys(edits).forEach((k) => delete edits[k]);
-    notice("Saved.", "ok");
+    renderConnections(data);
+    notice(data.quo ? `Saved. Quo: ${data.quo.reply || data.quo.error}` : "Saved.", data.quo && !data.quo.ok ? "bad" : "ok");
+    $("connNotice").scrollIntoView();
     loadStatus().catch(console.error);
   } catch (e) { notice(e.message, "bad"); }
 }
 
 $("openConn").addEventListener("click", () => { notice(""); openConnections(); });
+$("openApps").addEventListener("click", async () => { notice(""); await openConnections("apps"); $("appSearch").focus(); });
 // The CRM and TMS send people here for what all three share (kokal_embed.html).
 addEventListener("message", (e) => {
   if (e.origin === location.origin && e.data?.settings !== undefined) { notice(""); openConnections(e.data.settings); }
@@ -757,8 +875,10 @@ $("saveConn").addEventListener("click", () => saveConnections({ ...edits }));
   const s = await api("/api/status").catch(() => null);
   if (connect === "openrouter-ok") { notice("Signed in with OpenRouter. The team can now use it.", "ok"); openConnections(); }
   else if (connect === "openrouter-failed") { notice("OpenRouter sign-in didn't complete. Please try again.", "bad"); openConnections(); }
+  else if (connect === "app-ok") { notice("Connected. Ask the Manager to use it.", "ok"); openConnections(); }
+  else if (connect === "app-failed") { const { problem } = await api("/api/connected"); notice(problem || "The sign-in was not finished.", "bad"); openConnections(); }
   else if (params.has("settings")) { history.replaceState(null, "", "/"); openConnections(params.get("settings")); }
-  else if (s && !s.providers.length) { notice("Connect an AI to get started: sign in with OpenRouter or paste an API key."); openConnections(); }
+  else if (s && !s.providers.length) { notice("Connect an AI to get started."); await openConnections(); findApps("ai model", true); }
 })();
 
 api("/api/history").then((h) => (h.length ? h.forEach((m) => addMsg(m.role, m.text)) : showEmpty())).catch(showEmpty);

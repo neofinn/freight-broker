@@ -82,9 +82,9 @@ class Settings:
     imap_host: str = ""
     imap_port: int = 993
 
-    twilio_account_sid: str = ""
-    twilio_auth_token: str = ""
-    twilio_from_number: str = ""
+    # Quo (formerly OpenPhone): texts, and calls logged on prospects. The number is only needed with several.
+    quo_api_key: str = ""
+    quo_number: str = ""
 
     brave_api_key: str = ""
     importyeti_api_key: str = ""
@@ -160,9 +160,8 @@ class Settings:
             smtp_from=_env("SMTP_FROM"),
             imap_host=_env("IMAP_HOST"),
             imap_port=int(_env("IMAP_PORT", "993")),
-            twilio_account_sid=_env("TWILIO_ACCOUNT_SID"),
-            twilio_auth_token=_env("TWILIO_AUTH_TOKEN"),
-            twilio_from_number=_env("TWILIO_FROM_NUMBER"),
+            quo_api_key=_env("QUO_API_KEY"),
+            quo_number=_env("QUO_NUMBER"),
             brave_api_key=_env("BRAVE_API_KEY"),
             importyeti_api_key=_env("IMPORTYETI_API_KEY"),
             github_token=_env("GITHUB_TOKEN"),

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .apps import APPS_FIND, APPS_USE
 from .base import Tool, ToolContext, ToolError
 from .codebook import CODE_REFERENCE
 from .crm import CRM_ADD_LEAD, CRM_EXPORT_CSV, CRM_FIND_LEADS, CRM_UPDATE_LEAD
@@ -20,6 +21,8 @@ CATALOG: dict[str, Tool] = {
         GITHUB_SEARCH,
         GITHUB_REPO,
         OPENCLAW_BROWSE,
+        APPS_FIND,
+        APPS_USE,
         STOCK_ANALYZE,
         STOCK_SCREEN,
         STOCK_FILTER,

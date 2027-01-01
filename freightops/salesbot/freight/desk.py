@@ -170,12 +170,23 @@ async def log(store: Store, lead_id: int, channel: str, outcome: str, note: str 
             raise FreightError("The follow-up date has passed")
     elif outcome == "call_back":
         raise FreightError("A call back needs a follow-up date")
+    if channel == "call" and by != "quo":
+        # Quo already logged today's call. What the person says about it replaces that, and is not a second call.
+        auto = await _all(store, "SELECT id, outcome FROM freight_touches WHERE lead_id = ? AND day = ? AND channel = 'call'"
+                          " AND by = 'quo' ORDER BY id DESC LIMIT 1", lead_id, today().isoformat())
+        if auto and auto[0]["outcome"] == "no_answer" and outcome in ("no_answer", "voicemail") and not follow_up:
+            await store.db.execute("UPDATE freight_touches SET outcome = ?, note = ?, by = ? WHERE id = ?",
+                                   (outcome, note.strip(), by, auto[0]["id"]))
+            await store.db.commit()
+            return {"status": row["status"], "next": row["next_due"]}
+        if auto:
+            await store.db.execute("DELETE FROM freight_touches WHERE id = ?", (auto[0]["id"],))
     step, status = row["step"], row["status"]
     if outcome in ("not_interested", "won"):
         status, next_due = ("lost" if outcome == "not_interested" else "won"), None
     else:
         if outcome in ("interested", "replied"):
-            status, wait = "qualified" if outcome == "interested" else "contacted", 2
+            status, wait = "qualified" if outcome == "interested" or status == "qualified" else "contacted", 2
         else:
             status = "contacted" if status == "new" else status
             if CADENCE[step][1] == channel:
@@ -191,6 +202,29 @@ async def log(store: Store, lead_id: int, channel: str, outcome: str, note: str 
     await store.db.execute("UPDATE freight_prospects SET step = ?, next_due = ? WHERE lead_id = ?", (step, next_due, lead_id))
     await store.update_lead(lead_id, status=status)
     return {"status": status, "next": next_due}
+
+
+async def touch(store: Store, lead_id: int, channel: str, outcome: str, note: str = "", by: str = "", due: bool = False) -> None:
+    """Put something that happened in the history, without moving the plan on. due: look at them today."""
+    await store.db.execute("INSERT INTO freight_touches (lead_id, day, channel, outcome, note, by) VALUES (?, ?, ?, ?, ?, ?)",
+                           (lead_id, today().isoformat(), channel, outcome, note.strip(), by))
+    if due:
+        await store.db.execute("UPDATE freight_prospects SET next_due = ? WHERE lead_id = ? AND next_due IS NOT NULL",
+                               (today().isoformat(), lead_id))
+    await store.db.commit()
+
+
+async def called_today(store: Store, lead_id: int) -> bool:
+    """Whether someone already logged today's call by hand."""
+    return bool(await _all(store, "SELECT 1 FROM freight_touches WHERE lead_id = ? AND day = ? AND channel = 'call' AND by != 'quo'"
+                           " LIMIT 1", lead_id, today().isoformat()))
+
+
+async def by_phone(store: Store, number: str) -> dict[str, Any] | None:
+    """The prospect with this phone number, open ones first."""
+    digits = re.sub(r"\D", "", number)[-10:]
+    rows = await _all(store, f"{JOINED} WHERE l.phone != '' ORDER BY l.status IN ('won', 'lost'), p.lead_id")
+    return next((r for r in rows if len(digits) == 10 and re.sub(r"\D", "", r["phone"])[-10:] == digits), None)
 
 
 async def update(store: Store, lead_id: int, **facts: str) -> None:
