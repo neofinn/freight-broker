@@ -38,7 +38,7 @@ from .llm.hunter import hunt, load_hunt
 from .media.video import from_dict as video_from_dict
 from .media.video import render_mp4
 
-from .tools import ToolContext, ToolError, openclaw
+from .tools import ToolContext, ToolError, apps, openclaw, quo
 from .tools.freight import send_batch
 
 log = logging.getLogger(__name__)
@@ -79,6 +79,12 @@ class TeamMemberIn(BaseModel):
 
 class TestIn(BaseModel):
     provider: str
+
+
+class AppIn(BaseModel):
+    kind: str
+    ref: str
+    values: dict[str, str] = {}
 
 
 class FindIn(BaseModel):
@@ -349,7 +355,8 @@ def create_app(team: Team, kokal: Kokal | None = None) -> FastAPI:
             "providers": team.gateway.configured(),
             "require_approval": s.require_approval,
             "email": bool(s.smtp_host),
-            "sms": bool(s.twilio_account_sid),
+            "quo": bool(s.quo_api_key),
+            "apps": [a["title"] for a in await apps.listed(team.store)],
             "web_search": bool(s.brave_api_key),
             "openclaw": bool(s.openclaw_url and s.openclaw_token),
             "manage": kokal.enabled,
@@ -372,12 +379,67 @@ def create_app(team: Team, kokal: Kokal | None = None) -> FastAPI:
 
     @app.put("/api/connections", dependencies=api)
     async def put_connections(values: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        before = team.settings
         try:
             await team.save_settings(values)
             kokal.use(team.settings)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return await get_connections()
+        note = {}
+        if team.settings.quo_api_key != before.quo_api_key and before.quo_api_key:
+            await quo.disconnect(before, team.store)
+        if team.settings.quo_api_key and (team.settings.quo_api_key, team.settings.quo_number) != (before.quo_api_key, before.quo_number):
+            note["quo"] = await test_quo()
+        return await get_connections() | note
+
+    async def test_quo() -> dict[str, Any]:
+        try:
+            return {"ok": True, "reply": await quo.connect(team.settings, team.store)}
+        except ToolError as exc:
+            return {"ok": False, "error": str(exc)}
+
+    @app.post("/hooks/quo")
+    async def quo_event(request: Request) -> dict[str, bool]:
+        """Calls and texts from Quo. Not behind the sign-in: the signature says who sent it."""
+        if int(request.headers.get("content-length") or 0) > 2_000_000:
+            raise HTTPException(status_code=413)
+        if not await quo.receive(team.store, request.headers, await request.body()):
+            raise HTTPException(status_code=401, detail="Bad signature")
+        return {"ok": True}
+
+    # --- apps added from the search bar ----------------------------------------
+
+    sign_in_problem = [""]
+
+    @app.get("/api/connected", dependencies=api)
+    async def connected() -> dict[str, Any]:
+        return {"apps": await apps.listed(team.store), "problem": sign_in_problem[0]}
+
+    @app.get("/api/connected/search", dependencies=api)
+    async def search_apps(q: str = "") -> dict[str, Any]:
+        return await apps.search(team.settings, q)
+
+    @app.post("/api/connected", dependencies=api)
+    async def connect_app(body: AppIn, request: Request) -> dict[str, Any]:
+        here = (team.settings.public_url or str(request.base_url)).rstrip("/")
+        try:
+            return await apps.connect(team.settings, team.store, body.kind, body.ref, body.values, f"{here}/connect/app/callback")
+        except ToolError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.delete("/api/connected/{app_id}", dependencies=api)
+    async def remove_app(app_id: str) -> dict[str, Any]:
+        await apps.remove(team.store, app_id)
+        return await connected()
+
+    @app.get("/connect/app/callback", dependencies=api)
+    async def app_callback(state: str = "", code: str = "", iss: str = "", error: str = "") -> Any:
+        sign_in_problem[0] = ""
+        try:
+            await apps.finish_sign_in(team.store, state, code, iss, error)
+        except ToolError as exc:
+            sign_in_problem[0] = str(exc)
+        return RedirectResponse(f"/?connect=app-{'failed' if sign_in_problem[0] else 'ok'}", status_code=303)
 
     @app.post("/api/connections/test", dependencies=api)
     async def test_connection(body: TestIn) -> dict[str, Any]:
@@ -387,6 +449,8 @@ def create_app(team: Team, kokal: Kokal | None = None) -> FastAPI:
                 return {"ok": True, "reply": (await openclaw.ask(quick, [{"role": "user", "content": openclaw.PING}], "freightops:test"))[:200]}
             except ToolError as exc:
                 return {"ok": False, "error": str(exc)}
+        if body.provider == "quo":
+            return await test_quo()
         if body.provider not in PROVIDER_LABELS:
             raise HTTPException(status_code=400, detail="Unknown provider")
         try:

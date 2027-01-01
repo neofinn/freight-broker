@@ -134,6 +134,14 @@ CREATE TABLE IF NOT EXISTS crm_sent (
     lead_id INTEGER PRIMARY KEY,
     sent TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS quo_deliveries (
+    id TEXT PRIMARY KEY,
+    at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS connected_apps (
+    id TEXT PRIMARY KEY,
+    config TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS opt_outs (
     value TEXT PRIMARY KEY,
     reason TEXT NOT NULL DEFAULT '',

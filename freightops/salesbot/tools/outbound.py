@@ -1,4 +1,4 @@
-"""Email (SMTP) and SMS (Twilio) tools, gated by the human approval queue."""
+"""Email (SMTP), texts (Quo) and changes in connected apps, gated by the human approval queue."""
 
 from __future__ import annotations
 
@@ -7,11 +7,10 @@ import smtplib
 from email.message import EmailMessage
 from typing import Any
 
-import httpx
-
 from ..config import Settings
 from ..freight import desk
 from ..store import Store
+from . import apps, quo
 from .base import Tool, ToolContext, ToolError, schema, string
 
 
@@ -41,22 +40,7 @@ async def deliver_email(settings: Settings, payload: dict[str, Any]) -> str:
     return f"Email sent to {payload['to']}."
 
 
-async def deliver_sms(settings: Settings, payload: dict[str, Any]) -> str:
-    if not (settings.twilio_account_sid and settings.twilio_auth_token and settings.twilio_from_number):
-        raise ToolError("SMS is not configured (set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER).")
-    url = f"https://api.twilio.com/2010-04-01/Accounts/{settings.twilio_account_sid}/Messages.json"
-    async with httpx.AsyncClient(timeout=30) as client:
-        resp = await client.post(
-            url,
-            auth=(settings.twilio_account_sid, settings.twilio_auth_token),
-            data={"To": payload["to"], "From": settings.twilio_from_number, "Body": payload["body"]},
-        )
-    if resp.status_code >= 400:
-        raise ToolError(f"Twilio error {resp.status_code}: {resp.text[:300]}")
-    return f"SMS sent to {payload['to']}."
-
-
-DELIVERERS = {"email": deliver_email, "sms": deliver_sms}
+DELIVERERS = {"email": deliver_email, "sms": quo.send}
 
 
 async def queue_or_send(kind: str, payload: dict[str, Any], ctx: ToolContext) -> str:
@@ -73,6 +57,8 @@ async def queue_or_send(kind: str, payload: dict[str, Any], ctx: ToolContext) ->
 
 async def execute_action(settings: Settings, store: Store, kind: str, payload: dict[str, Any]) -> str:
     """Send an email or text, unless they opted out while it waited. Freight emails are checked and logged."""
+    if kind == "app":
+        return f"{payload['to']}: {(await apps.use(store, payload['app'], payload['tool'], payload['arguments']))[:1500]}"
     if await store.opted_out(payload["to"]):
         raise ToolError(f"{payload['to']} asked not to be contacted.")
     lead_id = payload.get("lead_id")
@@ -81,6 +67,8 @@ async def execute_action(settings: Settings, store: Store, kind: str, payload: d
     result = await DELIVERERS[kind](settings, payload)
     if lead_id:
         await desk.log(store, lead_id, "email", "sent", payload["subject"])
+    elif kind == "sms" and (row := await desk.by_phone(store, payload["to"])):
+        await desk.touch(store, row["lead_id"], "other", "sent", f"Text: {payload['body'][:500]}", "quo")
     return result
 
 
@@ -105,7 +93,8 @@ SEND_EMAIL = Tool(
 
 SEND_SMS = Tool(
     "send_sms",
-    "Send a text message (SMS). May be queued for the owner's approval before it goes out.",
+    "Send a text message from the owner's Quo number. Only to someone who texted first or agreed to get texts, never a cold "
+    "text. May be queued for the owner's approval before it goes out.",
     schema(
         {"to": string("Recipient phone number in E.164 format, e.g. +15551234567"), "body": string("Message text")},
         ["to", "body"],
