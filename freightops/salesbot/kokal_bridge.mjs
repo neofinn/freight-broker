@@ -1,16 +1,19 @@
 // Runs inside FreightOps's own copy of Kokal CRM (node --import), so prospects are saved with the CRM's own code.
 // Listens on localhost only. salesbot/kokal.py posts the shippers FreightOps found and who opted out, and reads back
-// which companies became customers and who unsubscribed.
+// which companies became customers and who unsubscribed. POST /settings takes what FreightOps's Settings share.
 import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const load = (file) => import(pathToFileURL(path.resolve('src', file)));
-const { all, get, run, tx, logEvent } = await load('db.js');
+const { all, get, run, tx, logEvent, setSettings } = await load('db.js');
 const { upsertContact } = await load('import/importer.js');
 const { companyNameKey, emailDomain, FREE_DOMAINS } = await load('util.js');
 const { convertCompany } = await load('team.js');
 const { queueCompany, pushTms } = await load('tms.js');
+const { encrypt } = await load('crypto.js');
+const { SERVICES, isClaudeModel, disconnect } = await load('ai/llm.js');
+const { resetPacing } = await load('mail/queue.js');
 
 const FIELDS = ['name', 'phone', 'industry', 'size', 'location', 'notes'];
 const ID = "json_extract(extra, '$.freightops.id')";
@@ -62,6 +65,47 @@ function stop(value) {
   }
 }
 
+// What FreightOps set up here, so that clearing it there never touches anything else.
+const mine = (key) => get('SELECT value FROM settings WHERE key = ?', key)?.value;
+const keep = (key, value) => run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', key, value);
+
+function shareAi(ai) {
+  if (ai?.keep) return;
+  if (!ai) {
+    if (mine('freightops_ai')) { disconnect(); run("DELETE FROM settings WHERE key = 'freightops_ai'"); }
+    return;
+  }
+  const svc = SERVICES.find((s) => s.id === ai.service);
+  const claude = ai.service === 'anthropic' || (ai.service === 'scalemax' && isClaudeModel(ai.model));
+  const baseUrl = claude ? (ai.base.replace(/\/v1$/, '') || null) : ai.base || svc.baseUrl;
+  setSettings({ ai_service: svc.id, ai_key: encrypt(ai.key), ai_model: ai.model, ai_balance: '', ai_key_type: '',
+    ai_models: JSON.stringify([{ id: ai.model, kind: claude ? 'anthropic' : 'openai_compatible', baseUrl }]) });
+  keep('freightops_ai', '1');
+}
+
+/** One mailbox, two rows: the CRM answers people from a 'main' one and runs campaigns from an 'outreach' one. */
+function shareMail(mail) {
+  for (const role of ['outreach', 'main']) {
+    const key = `freightops_${role}`;
+    const old = get('SELECT * FROM mail_accounts WHERE id = ?', Number(mine(key) || 0));
+    if (!mail) { if (old) run('UPDATE mail_accounts SET active = 0 WHERE id = ?', old.id); continue; }
+    const { smtp_pass, ...v } = { ...mail, name: `FreightOps (${role === 'main' ? 'replies' : 'campaigns'})`, role, transport: 'smtp' };
+    if (role === 'main' || !v.imap_host) v.imap_host = null;   // read once, by the campaigns row
+    for (const k of ['from_name', 'smtp_user']) v[k] ||= null;
+    v.smtp_pass = smtp_pass ? encrypt(smtp_pass) : null;
+    if (!old) {
+      const keys = Object.keys(v);
+      const r = run(`INSERT INTO mail_accounts (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`, ...Object.values(v));
+      keep(key, String(r.lastInsertRowid));
+      continue;
+    }
+    v.active = 1;
+    if (v.imap_host !== old.imap_host || v.smtp_user !== old.smtp_user) Object.assign(v, { imap_last_uid: 0, imap_uidvalidity: null, imap_error: null });
+    run(`UPDATE mail_accounts SET ${Object.keys(v).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, ...Object.values(v), old.id);
+  }
+  resetPacing();
+}
+
 http.createServer((req, res) => {
   let raw = '';
   req.setEncoding('utf8');
@@ -70,6 +114,11 @@ http.createServer((req, res) => {
     res.setHeader('content-type', 'application/json');
     try {
       const body = JSON.parse(raw);
+      if (req.url === '/settings') {
+        tx(() => { shareAi(body.ai); shareMail(body.mail); setSettings(body.company); });
+        res.end('{"ok":true}');
+        return;
+      }
       tx(() => { body.prospects.forEach(saveProspect); body.stops.forEach(stop); });
       pushTms().catch((e) => console.error(`[tms] ${e.message}`));
       res.end(JSON.stringify({

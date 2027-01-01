@@ -1,0 +1,37 @@
+<style>
+  /* Shared with FreightOps, so set in its Settings only. */
+  [data-nav=setup], #ai-connect, #ai-model, .ai-conn, #tms-card, #health-card, #updates-card, #conn-card, .card:has(#add-acc),
+  #pwf, .card:has(#crm-save), #sf > h2, #sf > .sub, label:has([name=physical_address]),
+  #sf label:is(:has([name^=company_]), :has([name=billing_email]), :has([name=dispatch_email])) { display: none !important; }
+  #fo-shared { margin: 16px; padding: 12px 14px; border: 1px solid #c9d4e5; border-radius: 8px; background: #f3f7fd; color: #1b2a41; }
+  #fo-shared button { margin-left: 8px; padding: 6px 12px; border: 0; border-radius: 6px; background: #1240e0; color: #fff; cursor: pointer; }
+</style>
+<script>
+(() => {
+  const shared = (section) => {
+    if (parent !== window) parent.postMessage({ settings: section }, location.origin);
+    else location.href = `/?settings=${section}`;
+  };
+  // Every way to the old email setup or settings page leads to the one Settings.
+  addEventListener('click', (e) => {
+    const link = e.target.closest?.('a[href="#/settings"], a[href="#/setup"], a[href="#/domains"]');
+    if (!link) return;
+    e.preventDefault(); e.stopPropagation();
+    shared(link.getAttribute('href') === '#/settings' ? (link.dataset.nav ? '' : 'ai') : 'email');
+  }, true);
+  const note = document.createElement('div');
+  note.id = 'fo-shared';
+  note.textContent = 'AI, email and company details are shared by Sales, CRM and TMS.';
+  const open = document.createElement('button');
+  open.textContent = 'Open Settings';
+  open.onclick = () => shared('');
+  note.append(open);
+  document.getElementById('view').before(note);
+  const check = () => {
+    if (/^#\/(setup|domains)\b/.test(location.hash)) { location.replace('#/'); shared('email'); }
+    note.hidden = !location.hash.startsWith('#/settings');
+  };
+  addEventListener('hashchange', check);
+  check();
+})();
+</script>

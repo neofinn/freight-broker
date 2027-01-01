@@ -209,13 +209,14 @@
   <div class="dlg-head"><h2>Settings</h2><button class="ghost" id="closeConn">Close</button></div>
   <div class="dlg-body">
     <div id="connNotice"></div>
+    <p id="sharedNote" style="color: var(--muted); font-size: 13px; margin: 0 0 8px" hidden>One Settings for Sales, CRM and TMS: the AI, email and company details you save here work in all three.</p>
     <div id="updates"></div>
     <h3>Sign in to an AI</h3>
     <div class="signin">
       <p><strong>Sign in with OpenRouter</strong>: one login gives the team Claude, GPT, Grok, Gemini and more. No key to copy.</p>
       <a href="/connect/openrouter"><button type="button">Sign in with OpenRouter</button></a>
     </div>
-    <h3>AI providers</h3>
+    <h3 id="set-ai">AI providers</h3>
     <div id="provList"></div>
     <h3>Or paste API keys</h3>
     <div id="fields-ai"></div>
@@ -223,7 +224,7 @@
     <p style="color: var(--muted); font-size: 13px; margin: 0 0 8px">Set the staff model to <code>router</code> to try free models first and fall back automatically when one is rate-limited or down. The hunter finds free models (OpenRouter, Gemini, Groq, Ollama) plus your own accounts, checks each one can call tools, and builds the chain.</p>
     <div id="fields-router"></div>
     <div id="routerBox"></div>
-    <h3>Email (SMTP)</h3>
+    <h3 id="set-email">Email</h3>
     <div id="fields-email"></div>
     <h3>Text messages (Twilio)</h3>
     <div id="fields-sms"></div>
@@ -237,9 +238,14 @@
     <div id="fields-openclaw"></div>
     <div class="prov"><span class="name">OpenClaw (save first)</span><span class="result" id="clawResult"></span><button type="button" class="ghost" id="clawTest">Test</button></div>
     <div id="clawProblem"></div>
-    <h3>Freight brokerage</h3>
-    <p style="color: var(--muted); font-size: 13px; margin: 0 0 8px">Printed on every freight sales email. None goes out until the first four are filled in.</p>
+    <h3 id="set-company">Freight brokerage</h3>
+    <p style="color: var(--muted); font-size: 13px; margin: 0 0 8px">Your company, on freight emails, CRM campaigns, rate confirmations and invoices. No freight email goes out until the first four are filled in.</p>
     <div id="fields-freight"></div>
+    <div id="ownOptions" hidden>
+      <h3>Only for one section</h3>
+      <div class="prov"><span class="name">CRM: sending hours, tracking, do-not-email list</span><button type="button" class="ghost" data-options="crm">Open</button></div>
+      <div class="prov"><span class="name">TMS: load and invoice numbers, rules, document terms</span><button type="button" class="ghost" data-options="tms">Open</button></div>
+    </div>
     <h3>Safety</h3>
     <div id="fields-behaviour"></div>
   </div>
@@ -334,7 +340,7 @@ addEventListener("hashchange", showView);
 
 async function loadStatus() {
   const s = await api("/api/status");
-  if (s.manage && $("views").hidden) { $("views").hidden = false; showView(); }
+  if (s.manage && $("views").hidden) { $("views").hidden = $("sharedNote").hidden = $("ownOptions").hidden = false; showView(); }
   const pill = (label, on) => el("span", { className: `pill ${on ? "on" : "off"}`, textContent: label });
   $("status").replaceChildren(
     el("span", { className: "pill", textContent: `staff: ${s.default_model}` }),
@@ -712,12 +718,13 @@ async function loadUpdates(wasBusy = false) {
   if (busy) updateTimer = setTimeout(() => loadUpdates(true), 4000);
 }
 
-async function openConnections() {
+async function openConnections(section = "") {
   loadUpdates();
   Object.keys(edits).forEach((k) => delete edits[k]);
   renderConnections(await api("/api/connections"));
   api("/api/router").then(renderRouter).catch(() => {});
   if (!$("conn").open) $("conn").showModal();
+  $(`set-${section}`)?.scrollIntoView();
 }
 
 async function saveConnections(values) {
@@ -730,6 +737,15 @@ async function saveConnections(values) {
 }
 
 $("openConn").addEventListener("click", () => { notice(""); openConnections(); });
+// The CRM and TMS send people here for what all three share (kokal_embed.html).
+addEventListener("message", (e) => {
+  if (e.origin === location.origin && e.data?.settings !== undefined) { notice(""); openConnections(e.data.settings); }
+});
+document.querySelectorAll("[data-options]").forEach((b) => b.addEventListener("click", () => {
+  $(`view-${b.dataset.options}`).src = `/${b.dataset.options}/#/settings`;
+  location.hash = b.dataset.options;
+  $("conn").close();
+}));
 $("closeConn").addEventListener("click", () => $("conn").close());
 $("cancelConn").addEventListener("click", () => $("conn").close());
 $("saveConn").addEventListener("click", () => saveConnections({ ...edits }));
@@ -741,6 +757,7 @@ $("saveConn").addEventListener("click", () => saveConnections({ ...edits }));
   const s = await api("/api/status").catch(() => null);
   if (connect === "openrouter-ok") { notice("Signed in with OpenRouter. The team can now use it.", "ok"); openConnections(); }
   else if (connect === "openrouter-failed") { notice("OpenRouter sign-in didn't complete. Please try again.", "bad"); openConnections(); }
+  else if (params.has("settings")) { history.replaceState(null, "", "/"); openConnections(params.get("settings")); }
   else if (s && !s.providers.length) { notice("Connect an AI to get started: sign in with OpenRouter or paste an API key."); openConnections(); }
 })();
 

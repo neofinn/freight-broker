@@ -149,3 +149,77 @@ def test_the_real_crm_and_tms(tmp_path):
         assert "x@stop.example" in [s["email"] for s in client.get("/crm/api/suppressions").json()]
         assert run(store.opted_out, "bye@other.example")
         assert client.get("/crm/api/companies").json()["total"] == 3  # nothing doubled
+
+
+def test_one_settings_for_all_three(tmp_path):
+    if not KOKAL_DIR:
+        pytest.skip("set KOKAL_DIR to run the real CRM and TMS")
+    client, _, kokal = make(tmp_path, KOKAL_DIR)
+    with client:
+        client.cookies.set("salesbot_token", "s3cret")
+
+        def wait(check, seconds=40):
+            end = time.time() + seconds
+            while time.time() < end:
+                if result := check():
+                    return result
+                time.sleep(0.3)
+            raise AssertionError("Timed out")
+
+        def get(path):
+            r = client.get(path)
+            return r.json() if r.status_code == 200 else {}
+
+        def save(**values):
+            assert client.put("/api/connections", json=values).status_code == 200
+
+        wait(lambda: get("/tms/api/crm").get("connected") and get("/crm/api/tms").get("connected"))
+        client.put("/tms/api/settings", json={"company_dot": "777", "load_prefix": "FO"})  # typed in the TMS before
+        save(anthropic_api_key="sk-ant-test-123456")
+        save(smtp_host="smtp.co.example", smtp_port="465", smtp_user="ops@co.example", smtp_password="pw one", imap_host="imap.co.example",
+             smtp_from="Ops Team <ops@co.example>", freight_company="Hill Freight LLC", freight_address="1 Main St, Dallas, TX 75001",
+             freight_contact="(555) 123-4567", freight_authority="MC 123456", freight_billing_email="bill@co.example")
+
+        tms = wait(lambda: (s := get("/tms/api/settings")).get("company_name") and s)
+        assert (tms["company_mc"], tms["company_dot"], tms["company_phone"], tms["company_email"], tms["billing_email"]) == (
+            "123456", "777", "(555) 123-4567", "ops@co.example", "bill@co.example")
+        assert tms["load_prefix"] == "FO"
+        boxes = wait(lambda: get("/crm/api/accounts"))
+        assert {(b["role"], b["from_email"], b["from_name"], b["smtp_secure"], b["imap_host"]) for b in boxes} == {
+            ("outreach", "ops@co.example", "Ops Team", 1, "imap.co.example"), ("main", "ops@co.example", "Ops Team", 1, None)}
+        ai = get("/crm/api/ai")
+        assert (ai["connected"], ai["service"], ai["model"], ai["key_hint"]) == (True, "anthropic", Settings.anthropic_model, "••••3456")
+        crm = get("/crm/api/settings")
+        assert crm["company_name"] == "Hill Freight LLC" and crm["physical_address"] == "1 Main St, Dallas, TX 75001"
+        assert not any(b"pw one" in f.read_bytes() for f in (tmp_path / "crm").iterdir() if f.is_file())  # stored encrypted
+
+        # A change updates the same mailbox, and removing it here stops it there.
+        save(smtp_from="new@co.example")
+        wait(lambda: {b["from_email"] for b in get("/crm/api/accounts")} == {"new@co.example"})
+        assert len(get("/crm/api/accounts")) == 2
+        save(smtp_host=None, anthropic_api_key=None, freight_billing_email=None)
+        wait(lambda: not any(b["active"] for b in get("/crm/api/accounts")))
+        assert not get("/crm/api/ai")["connected"]
+        assert get("/tms/api/settings")["billing_email"] == "" and get("/tms/api/settings")["company_dot"] == "777"
+
+        # Their own pages lead here instead of asking again.
+        for name in ("crm", "tms"):
+            page = client.get(f"/{name}/").text
+            assert "fo-shared" in page and page.index('id="view"') < page.index("fo-shared")
+        script = client.get("/crm/app.js").text + client.get("/tms/app.js").text
+        for part in ('id="ai-connect"', 'id="ai-model"', "ai-conn", 'id="tms-card"', 'id="health-card"', 'id="updates-card"', 'id="conn-card"',
+                     'id="add-acc"', 'id="pwf"', 'id="crm-save"', 'name="physical_address"', 'name="company_name"', 'name="billing_email"'):
+            assert part in script, part  # the CRM and TMS versions in the Dockerfile still have what the style hides
+
+
+async def test_scalemax_goes_to_the_crm_where_the_key_works(team, monkeypatch):
+    from salesbot.llm.scalemax_provider import ScaleMaxProvider
+
+    async def connection(self, model=""):
+        return "https://api.scalemax.pro/token/v1", model or "claude-opus-9"
+
+    monkeypatch.setattr(ScaleMaxProvider, "connection", connection)
+    settings = Settings(default_model="router", scalemax_api_key="sm-key", openai_api_key="other")
+    assert await Kokal(settings, team.store)._ai() == {
+        "service": "scalemax", "key": "sm-key", "model": "claude-opus-9", "base": "https://api.scalemax.pro/token/v1"}
+    assert await Kokal(Settings(default_model="claude_code"), team.store)._ai() is None

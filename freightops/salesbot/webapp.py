@@ -137,6 +137,7 @@ def create_app(team: Team, kokal: Kokal | None = None) -> FastAPI:
         await team.load_settings()
         await team.refresh_freight()
         task = asyncio.create_task(hunt_daily())
+        kokal.use(team.settings)
         kokal.start()
         yield
         task.cancel()
@@ -373,6 +374,7 @@ def create_app(team: Team, kokal: Kokal | None = None) -> FastAPI:
     async def put_connections(values: dict[str, Any] = Body(...)) -> dict[str, Any]:
         try:
             await team.save_settings(values)
+            kokal.use(team.settings)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return await get_connections()
@@ -586,6 +588,7 @@ def create_app(team: Team, kokal: Kokal | None = None) -> FastAPI:
             log.warning("OpenRouter key exchange failed: %s %s", r.status_code, r.text[:200])
             return RedirectResponse("/?connect=openrouter-failed", status_code=303)
         await team.save_settings({"openrouter_api_key": key})
+        kokal.use(team.settings)
         resp = RedirectResponse("/?connect=openrouter-ok", status_code=303)
         resp.delete_cookie(PKCE_COOKIE)
         return resp
