@@ -78,6 +78,9 @@ class Settings:
     smtp_user: str = ""
     smtp_password: str = ""
     smtp_from: str = ""
+    # Where replies arrive, read by the built-in CRM with the same username and password. Empty = not read.
+    imap_host: str = ""
+    imap_port: int = 993
 
     twilio_account_sid: str = ""
     twilio_auth_token: str = ""
@@ -107,6 +110,9 @@ class Settings:
     freight_address: str = ""
     freight_contact: str = ""
     freight_authority: str = ""
+    freight_dot: str = ""
+    freight_billing_email: str = ""
+    freight_dispatch_email: str = ""
     freight_daily_emails: int = 50
 
     # Folder with the built-in Kokal CRM and TMS (crm/ and tms/). Empty = run without them.
@@ -152,6 +158,8 @@ class Settings:
             smtp_user=_env("SMTP_USER"),
             smtp_password=_env("SMTP_PASSWORD"),
             smtp_from=_env("SMTP_FROM"),
+            imap_host=_env("IMAP_HOST"),
+            imap_port=int(_env("IMAP_PORT", "993")),
             twilio_account_sid=_env("TWILIO_ACCOUNT_SID"),
             twilio_auth_token=_env("TWILIO_AUTH_TOKEN"),
             twilio_from_number=_env("TWILIO_FROM_NUMBER"),
@@ -170,6 +178,9 @@ class Settings:
             freight_address=_env("FREIGHT_ADDRESS"),
             freight_contact=_env("FREIGHT_CONTACT"),
             freight_authority=_env("FREIGHT_AUTHORITY"),
+            freight_dot=_env("FREIGHT_DOT"),
+            freight_billing_email=_env("FREIGHT_BILLING_EMAIL"),
+            freight_dispatch_email=_env("FREIGHT_DISPATCH_EMAIL"),
             freight_daily_emails=int(_env("FREIGHT_DAILY_EMAILS", "50")),
             kokal_dir=_env("KOKAL_DIR"),
             data_dir=_env("SALESBOT_DATA_DIR", cls.data_dir),

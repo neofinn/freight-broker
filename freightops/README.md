@@ -70,8 +70,10 @@ login opens everything; they listen only inside the container.
 - **Won**, pressed here or as an active account in the CRM, makes the shipper a customer in the TMS, ready for loads.
 - **Do not contact** and unsubscribes stop both sides.
 - Canadian shippers without recorded consent are in the CRM without their email address, so no campaign can reach them.
-- CRM campaigns are separate from the emails in Approvals: they send when you start them, through the mailbox you connect
-  under the CRM's own Email setup or Settings.
+- One **Settings** for all three: the AI, email and company details saved there are passed to the CRM and TMS, which no
+  longer ask for them. Options only one of them has (sending hours, document terms) open from the same place.
+- CRM campaigns are separate from the emails in Approvals: they send when you start them, through the same mailbox, with
+  their own warm-up and daily limit.
 
 To move to a newer CRM or TMS, change the commits at the top of the `Dockerfile` and install again. Their data is in
 `/data/crm` and `/data/tms`.
